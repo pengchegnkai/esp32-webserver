@@ -20,20 +20,29 @@ jobs:
         run: |
           sudo -A apt-get update
           sudo -A apt-get install -y git wget flex bison gperf python3-pip python3-venv cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
-          pip install --upgrade pip setuptools wheel
+          python -m pip install --upgrade pip setuptools wheel
       
       - name: Setup ESP-IDF
         run: |
           mkdir -p ~/esp && cd ~/esp
           git clone --depth 1 -b v5.1 --recursive https://github.com/espressif/esp-idf.git
-          cd esp-idf && ./install.sh esp32s3
+          cd esp-idf
+          # 安装工具链（这一步会创建虚拟环境）
+          ./install.sh esp32s3
           echo "$HOME/esp/esp-idf" >> $GITHUB_PATH
           echo "IDF_PATH=$HOME/esp/esp-idf" >> $GITHUB_ENV
+      
+      - name: Fix ESP-IDF venv setuptools
+        run: |
+          # 关键修复：在 export.sh 之前确保虚拟环境有 setuptools
+          VENV_DIR="$HOME/.espressif/python_env/idf5.1_py3.10_env"
+          if [ -d "$VENV_DIR" ]; then
+            "$VENV_DIR/bin/python" -m pip install --upgrade setuptools wheel
+          fi
       
       - name: Build
         run: |
           . $IDF_PATH/export.sh
-          python -m pip install --upgrade setuptools wheel
           cd $GITHUB_WORKSPACE
           idf.py set-target esp32s3
           idf.py build
