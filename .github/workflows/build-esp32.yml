@@ -1,0 +1,66 @@
+name: Build ESP32-S3 Firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - main/**
+      - data/**
+      - .github/workflows/build-esp32.yml
+      - CMakeLists.txt
+      - partitions.csv
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+      
+      - name: Build ESP32-S3 firmware
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          target: esp32s3
+          idf_version: v5.1
+          command: |
+            . $IDF_PATH/export.sh
+            idf.py set-target esp32s3
+            idf.py build
+      
+      - name: List build artifacts
+        run: |
+          echo "=== Build outputs ==="
+          ls -lh build/*.bin || echo "No .bin files found"
+          ls -lh build/ | head -20
+      
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-s3-firmware
+          path: |
+            build/*.bin
+            build/**/*.bin
+          retention-days: 30
+          if-no-files-found: error
+      
+      - name: Build summary
+        run: |
+          echo "## ✅ ESP32-S3 固件编译成功！" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 📥 下载固件" >> $GITHUB_STEP_SUMMARY
+          echo "1. 点击上方的 **Artifacts** 区域" >> $GITHUB_STEP_SUMMARY
+          echo "2. 下载 \`esp32-s3-firmware\` zip 文件" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 🔧 烧录到设备" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`bash" >> $GITHUB_STEP_SUMMARY
+          echo "# 解压固件" >> $GITHUB_STEP_SUMMARY
+          echo "unzip esp32-s3-firmware.zip" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# 烧录（根据烧录器类型选择）" >> $GITHUB_STEP_SUMMARY
+          echo "esptool.py --chip esp32s3 -p /dev/ttyUSB0 write_flash 0x0 firmware.bin" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "# 或使用 ESP-IDF" >> $GITHUB_STEP_SUMMARY
+          echo "idf.py -p /dev/ttyUSB0 flash" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
