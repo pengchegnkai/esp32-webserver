@@ -37,28 +37,26 @@ jobs:
           "$VENV/bin/python" -m pip install --force-reinstall "setuptools<81"
           "$VENV/bin/python" -c "import pkg_resources; print('pkg_resources OK')"
       
-      - name: Clean component cache
+      - name: Clean stale component state
         run: |
-          # 清理可能损坏的组件缓存
-          rm -rf managed_components
-          rm -rf build
-          rm -rf ~/.espressif/dist/esp_littlefs* || true
+          # 删除旧的依赖锁文件（哈希与组件仓库不匹配导致 corrupted 错误）
+          rm -f dependencies.lock
+          rm -rf managed_components build
       
-      - name: Build
+      - name: Build (with retry)
         run: |
           . $IDF_PATH/export.sh
           cd $GITHUB_WORKSPACE
-          idf.py set-target esp32s3
-          # 重试构建（处理临时下载失败）
+          # set-target 和 build 都可能触发组件下载，重试要包住整个流程
           for i in 1 2 3; do
-            echo "Build attempt $i..."
-            if idf.py build; then
+            echo "=== Build attempt $i ==="
+            rm -rf managed_components build
+            if idf.py set-target esp32s3 && idf.py build; then
               echo "Build succeeded on attempt $i"
               exit 0
             fi
-            echo "Build failed on attempt $i, retrying..."
-            rm -rf managed_components build
-            sleep 5
+            echo "Attempt $i failed, retrying in 10s..."
+            sleep 10
           done
           echo "Build failed after 3 attempts"
           exit 1
