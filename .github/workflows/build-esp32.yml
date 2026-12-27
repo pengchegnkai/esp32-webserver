@@ -12,9 +12,8 @@ on:
       - partitions.csv
 
 env:
-  WIFI_SSID: ${{ secrets.WIFI_SSID }}
-  WIFI_PASS: ${{ secrets.WIFI_PASS }}
-  CF_TUNNEL_TOKEN: ${{ secrets.CF_TUNNEL_TOKEN }}
+  IDF_TARGET: esp32s3
+  IDF_VERSION: v5.1
 
 jobs:
   build:
@@ -27,12 +26,14 @@ jobs:
       - name: Build ESP32-S3 firmware
         uses: espressif/esp-idf-ci-action@v1
         with:
-          target: esp32s3
-          idf_version: v5.1
-          command: |
-            . $IDF_PATH/export.sh
-            idf.py set-target esp32s3
-            idf.py build
+          target: ${{ env.IDF_TARGET }}
+          idf_version: ${{ env.IDF_VERSION }}
+          command: idf.py build
+        env:
+          WIFI_SSID: ${{ secrets.WIFI_SSID }}
+          WIFI_PASS: ${{ secrets.WIFI_PASS }}
+          CF_TUNNEL_TOKEN: ${{ secrets.CF_TUNNEL_TOKEN }}
+          CF_HOSTNAME: ${{ secrets.CF_HOSTNAME }}
       
       - name: List build artifacts
         run: |
