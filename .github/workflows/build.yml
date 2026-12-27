@@ -33,18 +33,35 @@ jobs:
       
       - name: Downgrade setuptools (v5.1 needs pkg_resources)
         run: |
-          # setuptools >= 81 removed pkg_resources, which ESP-IDF v5.1 requires.
-          # install.sh installs setuptools 84.x by default -> downgrade to <81.
           VENV="$HOME/.espressif/python_env/idf5.1_py3.10_env"
           "$VENV/bin/python" -m pip install --force-reinstall "setuptools<81"
           "$VENV/bin/python" -c "import pkg_resources; print('pkg_resources OK')"
+      
+      - name: Clean component cache
+        run: |
+          # 清理可能损坏的组件缓存
+          rm -rf managed_components
+          rm -rf build
+          rm -rf ~/.espressif/dist/esp_littlefs* || true
       
       - name: Build
         run: |
           . $IDF_PATH/export.sh
           cd $GITHUB_WORKSPACE
           idf.py set-target esp32s3
-          idf.py build
+          # 重试构建（处理临时下载失败）
+          for i in 1 2 3; do
+            echo "Build attempt $i..."
+            if idf.py build; then
+              echo "Build succeeded on attempt $i"
+              exit 0
+            fi
+            echo "Build failed on attempt $i, retrying..."
+            rm -rf managed_components build
+            sleep 5
+          done
+          echo "Build failed after 3 attempts"
+          exit 1
       
       - uses: actions/upload-artifact@v4
         with:
