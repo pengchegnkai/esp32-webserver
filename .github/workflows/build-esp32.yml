@@ -11,6 +11,11 @@ on:
       - CMakeLists.txt
       - partitions.csv
 
+env:
+  WIFI_SSID: ${{ secrets.WIFI_SSID }}
+  WIFI_PASS: ${{ secrets.WIFI_PASS }}
+  CF_TUNNEL_TOKEN: ${{ secrets.CF_TUNNEL_TOKEN }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -58,9 +63,6 @@ jobs:
           echo "# 解压固件" >> $GITHUB_STEP_SUMMARY
           echo "unzip esp32-s3-firmware.zip" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "# 烧录（根据烧录器类型选择）" >> $GITHUB_STEP_SUMMARY
+          echo "# 烧录到设备" >> $GITHUB_STEP_SUMMARY
           echo "esptool.py --chip esp32s3 -p /dev/ttyUSB0 write_flash 0x0 firmware.bin" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "# 或使用 ESP-IDF" >> $GITHUB_STEP_SUMMARY
-          echo "idf.py -p /dev/ttyUSB0 flash" >> $GITHUB_STEP_SUMMARY
           echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
