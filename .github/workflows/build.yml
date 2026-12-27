@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo -A apt-get update
           sudo -A apt-get install -y git wget flex bison gperf python3-pip python3-venv cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
-          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install --upgrade pip wheel
       
       - name: Setup ESP-IDF
         run: |
@@ -31,16 +31,13 @@ jobs:
           echo "$HOME/esp/esp-idf" >> $GITHUB_PATH
           echo "IDF_PATH=$HOME/esp/esp-idf" >> $GITHUB_ENV
       
-      - name: Fix ESP-IDF venv setuptools
+      - name: Downgrade setuptools (v5.1 needs pkg_resources)
         run: |
-          # 找到 ESP-IDF 创建的虚拟环境并安装 setuptools
-          find $HOME/.espressif/python_env -name "pip" -type f 2>/dev/null | head -1 | xargs -I {} sh -c 'dirname {} | xargs -I PYDIR PYDIR/python -m pip install --upgrade setuptools wheel' || true
-          # 备用方案：直接查找 python
-          PYTHON=$(find $HOME/.espressif/python_env -name "python" -type f 2>/dev/null | head -1)
-          if [ -n "$PYTHON" ]; then
-            echo "Found python: $PYTHON"
-            "$PYTHON" -m pip install --upgrade setuptools wheel
-          fi
+          # setuptools >= 81 removed pkg_resources, which ESP-IDF v5.1 requires.
+          # install.sh installs setuptools 84.x by default -> downgrade to <81.
+          VENV="$HOME/.espressif/python_env/idf5.1_py3.10_env"
+          "$VENV/bin/python" -m pip install --force-reinstall "setuptools<81"
+          "$VENV/bin/python" -c "import pkg_resources; print('pkg_resources OK')"
       
       - name: Build
         run: |
