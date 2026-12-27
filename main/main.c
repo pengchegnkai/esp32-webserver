@@ -152,6 +152,7 @@ static void start_config_ap(void) {
             .channel = 1,
             .authmode = WIFI_AUTH_OPEN,
             .password = {0},
+            .max_connection = 4,
         },
     };
     esp_wifi_set_config(WIFI_IF_AP, &ap_config);
