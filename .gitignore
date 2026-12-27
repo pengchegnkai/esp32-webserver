@@ -1,4 +1,5 @@
 .pio/
 .env
 managed_components/
-sdkconfig.*
+sdkconfig
+sdkconfig.old

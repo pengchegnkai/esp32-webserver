@@ -1,0 +1,7 @@
+# ESP32-S3 N16R8: 16MB flash, use custom partition table (partitions.csv)
+# The default single-app table only gives the app 1MB, but the firmware
+# (with esp32-cf tunnel + http server + wifi provisioning) is ~1.05MB.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="16MB"
