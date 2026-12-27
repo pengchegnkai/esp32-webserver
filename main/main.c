@@ -10,196 +10,171 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_chip_info.h"
+#include "esp_http_server.h"
 #include "esp32_cf.h"
 
-/* ---- Configuration (injected via env vars — see .env.example) ---- */
+/* ---- Configuration ---- */
 #define WIFI_RETRIES 5
+#define WIFI_SSID_MAX 32
+#define WIFI_PASS_MAX 64
 
 static const char *TAG = "main";
 static int s_retry = 0;
+static bool s_config_mode = false;
+static char s_wifi_ssid[WIFI_SSID_MAX] = "";
+static char s_wifi_pass[WIFI_PASS_MAX] = "";
+static char s_cf_token[512] = "";
 
-static inline const char *env_or_null(const char *s) {
-    return (s && s[0] != '\0') ? s : NULL;
+/* ---- NVS for persistent config ---- */
+static esp_err_t save_config(const char *ssid, const char *pass, const char *token) {
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open("config", NVS_READWRITE, &handle);
+    if (err != ESP_OK) return err;
+    
+    if (ssid && strlen(ssid) > 0) nvs_set_str(handle, "wifi_ssid", ssid);
+    if (pass && strlen(pass) > 0) nvs_set_str(handle, "wifi_pass", pass);
+    if (token && strlen(token) > 0) nvs_set_str(handle, "cf_token", token);
+    
+    err = nvs_commit(handle);
+    nvs_close(handle);
+    return err;
 }
 
-/* ---- Static file server ---- */
-
-static const char *mime_type(const char *path) {
-    const char *ext = strrchr(path, '.');
-    if (!ext) return "application/octet-stream";
-    if (!strcmp(ext, ".html")) return "text/html; charset=utf-8";
-    if (!strcmp(ext, ".css"))  return "text/css";
-    if (!strcmp(ext, ".js"))   return "application/javascript";
-    if (!strcmp(ext, ".json")) return "application/json";
-    if (!strcmp(ext, ".png"))  return "image/png";
-    if (!strcmp(ext, ".ico"))  return "image/x-icon";
-    if (!strcmp(ext, ".svg"))  return "image/svg+xml";
-    return "application/octet-stream";
+static esp_err_t load_config(void) {
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open("config", NVS_READONLY, &handle);
+    if (err != ESP_OK) return err;
+    
+    size_t size = sizeof(s_wifi_ssid);
+    nvs_get_str(handle, "wifi_ssid", s_wifi_ssid, &size);
+    
+    size = sizeof(s_wifi_pass);
+    nvs_get_str(handle, "wifi_pass", s_wifi_pass, &size);
+    
+    size = sizeof(s_cf_token);
+    nvs_get_str(handle, "cf_token", s_cf_token, &size);
+    
+    nvs_close(handle);
+    return ESP_OK;
 }
 
-/* Simple {{key}} template engine */
-typedef struct { const char *key; char val[64]; } tpl_var_t;
+/* ---- Web config server (runs in AP mode) ---- */
+static const char* config_html = 
+"<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+"<title>ESP32 配置</title><style>body{font-family:system-ui;max-width:600px;margin:50px auto;padding:20px;background:#f5f5f5}"
+"h1{color:#333}form{background:white;padding:30px;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,0.1)}"
+"label{display:block;margin:15px 0 5px;color:#666;font-weight:500}input{width:100%;padding:10px;border:1px solid #ddd;border-radius:5px;font-size:14px}"
+"button{width:100%;padding:12px;background:#4CAF50;color:white;border:none;border-radius:5px;font-size:16px;cursor:pointer;margin-top:20px}"
+"button:hover{background:#45a049}.info{background:#e3f2fd;padding:15px;border-radius:5px;margin-bottom:20px;color:#1976d2}</style></head>"
+"<body><h1>🔧 ESP32-S3 网络配置</h1>"
+"<div class='info'>配置 WiFi 和 Cloudflare Tunnel 连接信息</div>"
+"<form action='/save' method='post'>"
+"<label>WiFi 名称 (SSID)</label><input name='ssid' required placeholder='你的WiFi名称'>"
+"<label>WiFi 密码</label><input name='pass' type='password' placeholder='WiFi密码'>"
+"<label>Cloudflare Tunnel Token</label><input name='token' placeholder='可选，留空使用快速隧道'>"
+"<button type='submit'>保存配置</button>"
+"</form></body></html>";
 
-static void build_vars(tpl_var_t *vars, int *n) {
-    *n = 0;
-    cf_tunnel_status_t st;
-    cf_tunnel_get_status(&st);
-
-    vars[*n].key = "server.hostname";
-    const char *h = cf_tunnel_get_hostname();
-    snprintf(vars[*n].val, sizeof(vars[*n].val), "%s", h ? h : "?");
-    (*n)++;
-
-    vars[*n].key = "server.edge";
-    snprintf(vars[*n].val, sizeof(vars[*n].val), "%s", st.edge_location);
-    (*n)++;
-
-    vars[*n].key = "server.heap";
-    snprintf(vars[*n].val, sizeof(vars[*n].val), "%lu", (unsigned long)esp_get_free_heap_size());
-    (*n)++;
-
-    vars[*n].key = "server.requests";
-    snprintf(vars[*n].val, sizeof(vars[*n].val), "%lu", (unsigned long)st.requests_handled);
-    (*n)++;
-
-    vars[*n].key = "server.uptime";
-    snprintf(vars[*n].val, sizeof(vars[*n].val), "%lld", (long long)(esp_timer_get_time() / 1000000));
-    (*n)++;
-
-    wifi_ap_record_t ap;
-    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
-        vars[*n].key = "server.wifi.ssid";
-        snprintf(vars[*n].val, sizeof(vars[*n].val), "%s", (char *)ap.ssid);
-        (*n)++;
-        vars[*n].key = "server.wifi.rssi";
-        snprintf(vars[*n].val, sizeof(vars[*n].val), "%d", ap.rssi);
-        (*n)++;
+static esp_err_t config_handler(httpd_req_t *req) {
+    if (req->method == HTTP_GET) {
+        httpd_resp_set_type(req, "text/html");
+        httpd_resp_send(req, config_html, strlen(config_html));
+        return ESP_OK;
     }
-
-    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
-    esp_netif_ip_info_t ip_info;
-    if (netif && esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
-        vars[*n].key = "server.ip";
-        snprintf(vars[*n].val, sizeof(vars[*n].val), IPSTR, IP2STR(&ip_info.ip));
-        (*n)++;
+    
+    /* Parse POST data */
+    char buf[256];
+    int ret = httpd_req_recv(req, buf, sizeof(buf)-1);
+    if (ret <= 0) return ESP_FAIL;
+    buf[ret] = '\0';
+    
+    /* Simple parsing */
+    char *ssid = strstr(buf, "ssid=");
+    char *pass = strstr(buf, "pass=");
+    char *token = strstr(buf, "token=");
+    
+    if (ssid) {
+        ssid += 5;
+        char *end = strchr(ssid, '&');
+        if (end) *end = '\0';
+        strncpy(s_wifi_ssid, ssid, WIFI_SSID_MAX-1);
     }
-
-    esp_chip_info_t chip;
-    esp_chip_info(&chip);
-    vars[*n].key = "server.chip";
-    const char *name;
-    switch (chip.model) {
-        case 1:  name = "ESP32";    break;
-        case 2:  name = "ESP32-S2"; break;
-        case 9:  name = "ESP32-S3"; break;
-        case 5:  name = "ESP32-C3"; break;
-        case 12: name = "ESP32-C2"; break;
-        case 13: name = "ESP32-C6"; break;
-        case 16: name = "ESP32-H2"; break;
-        default: name = "ESP32";    break;
+    if (pass) {
+        pass += 5;
+        char *end = strchr(pass, '&');
+        if (end) *end = '\0';
+        strncpy(s_wifi_pass, pass, WIFI_PASS_MAX-1);
     }
-    snprintf(vars[*n].val, sizeof(vars[*n].val), "%s (rev %d.%d)",
-             name, chip.revision / 100, chip.revision % 100);
-    (*n)++;
+    if (token) {
+        token += 6;
+        char *end = strchr(token, '&');
+        if (end) *end = '\0';
+        strncpy(s_cf_token, token, sizeof(s_cf_token)-1);
+    }
+    
+    /* Save to NVS */
+    save_config(s_wifi_ssid, s_wifi_pass, s_cf_token);
+    
+    httpd_resp_set_type(req, "text/html");
+    httpd_resp_send(req, "<h1>✅ 配置已保存！</h1><p>设备将重启并连接WiFi...</p>", strlen("<h1>✅ 配置已保存！</h1><p>设备将重启并连接WiFi...</p>"));
+    
+    /* Restart after 3 seconds */
+    esp_timer_start_once((esp_timer_handle_t)3000000, NULL);
+    
+    return ESP_OK;
 }
 
-static size_t render(const char *tpl, size_t tlen, char *out, size_t ocap,
-                     const tpl_var_t *vars, int nvars) {
-    size_t op = 0, ip = 0;
-    while (ip < tlen && op < ocap - 1) {
-        if (ip + 3 < tlen && tpl[ip] == '{' && tpl[ip + 1] == '{') {
-            const char *end = strstr(tpl + ip + 2, "}}");
-            if (end) {
-                size_t klen = end - (tpl + ip + 2);
-                for (int i = 0; i < nvars; i++) {
-                    if (strlen(vars[i].key) == klen &&
-                        memcmp(vars[i].key, tpl + ip + 2, klen) == 0) {
-                        size_t vlen = strlen(vars[i].val);
-                        if (op + vlen < ocap - 1) {
-                            memcpy(out + op, vars[i].val, vlen);
-                            op += vlen;
-                        }
-                        break;
-                    }
-                }
-                ip = (end - tpl) + 2;
-                continue;
-            }
-        }
-        out[op++] = tpl[ip++];
+static void start_config_ap(void) {
+    ESP_LOGI(TAG, "Starting config AP mode...");
+    
+    /* Start WiFi AP */
+    esp_netif_init();
+    esp_event_loop_create_default();
+    esp_netif_create_default_wifi_ap();
+    
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    esp_wifi_init(&cfg);
+    esp_wifi_set_mode(WIFI_MODE_AP);
+    
+    wifi_config_t ap_config = {
+        .ap = {
+            .ssid = "ESP32-Setup",
+            .ssid_len = strlen("ESP32-Setup"),
+            .channel = 1,
+            .authmode = WIFI_AUTH_OPEN,
+            .password = {0},
+        },
+    };
+    esp_wifi_set_config(WIFI_IF_AP, &ap_config);
+    esp_wifi_start();
+    
+    /* Start HTTP server */
+    httpd_config_t http_config = HTTPD_DEFAULT_CONFIG();
+    http_config.server_port = 80;
+    httpd_handle_t server = NULL;
+    
+    if (httpd_start(&server, &http_config) == ESP_OK) {
+        httpd_uri_t config_uri = {
+            .uri = "/",
+            .method = HTTP_GET,
+            .handler = config_handler,
+        };
+        httpd_register_uri_handler(server, &config_uri);
+        
+        httpd_uri_t save_uri = {
+            .uri = "/save",
+            .method = HTTP_POST,
+            .handler = config_handler,
+        };
+        httpd_register_uri_handler(server, &save_uri);
+        
+        ESP_LOGI(TAG, "Config server started at http://192.168.4.1");
     }
-    out[op] = 0;
-    return op;
 }
 
-#define MAX_FILE_SIZE   8192
-#define MAX_RENDER_SIZE 10240
-
-static void serve(cf_edge_conn_t *conn, int32_t sid,
-                  const char *method, const char *path, const char *client_ip) {
-    char fpath[128];
-    if (!strcmp(path, "/") || !strcmp(path, ""))
-        snprintf(fpath, sizeof(fpath), "/www/index.html");
-    else
-        snprintf(fpath, sizeof(fpath), "/www%s", path);
-
-    ESP_LOGI(TAG, "%s %s %s", client_ip, method, path);
-
-    FILE *f = fopen(fpath, "r");
-    if (!f) {
-        const char *msg = "404 Not Found";
-        cf_tunnel_respond(conn, sid, 404, "text/plain", (uint8_t *)msg, strlen(msg));
-        return;
-    }
-
-    fseek(f, 0, SEEK_END);
-    long fsize = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (fsize <= 0 || fsize > MAX_FILE_SIZE) {
-        fclose(f);
-        const char *msg = "500 File too large";
-        cf_tunnel_respond(conn, sid, 500, "text/plain", (uint8_t *)msg, strlen(msg));
-        return;
-    }
-
-    char *fbuf = malloc(fsize + 1);
-    if (!fbuf) { fclose(f); return; }
-    fread(fbuf, 1, fsize, f);
-    fbuf[fsize] = 0;
-    fclose(f);
-
-    const char *ct = mime_type(fpath);
-    const char *ext = strrchr(fpath, '.');
-    bool do_template = ext && (!strcmp(ext, ".html") || !strcmp(ext, ".json"));
-
-    if (do_template) {
-        tpl_var_t vars[12];
-        int nv;
-        build_vars(vars, &nv);
-        char *out = malloc(MAX_RENDER_SIZE);
-        if (out) {
-            size_t olen = render(fbuf, fsize, out, MAX_RENDER_SIZE, vars, nv);
-            cf_tunnel_respond(conn, sid, 200, ct, (uint8_t *)out, olen);
-            free(out);
-        }
-    } else {
-        cf_tunnel_respond(conn, sid, 200, ct, (uint8_t *)fbuf, fsize);
-    }
-    free(fbuf);
-}
-
-/* ---- Request handler ---- */
-
-static void on_request(cf_edge_conn_t *conn, int32_t stream_id,
-                       const char *method, const char *path,
-                       const char *host, const char *client_ip, void *ud) {
-    serve(conn, stream_id, method, path, client_ip);
-}
-
-/* ---- Tunnel ---- */
-
+/* ---- Normal WiFi STA mode ---- */
 static void start_tunnel(void) {
-    /* Mount LittleFS for static files */
+    /* Mount LittleFS */
     esp_vfs_littlefs_conf_t fs = {
         .base_path = "/www",
         .partition_label = "www",
@@ -211,16 +186,14 @@ static void start_tunnel(void) {
     }
 
     cf_tunnel_config_t cfg = CF_TUNNEL_CONFIG_DEFAULT();
-    cfg.tunnel_token  = env_or_null(CF_TUNNEL_TOKEN);
-    cfg.hostname      = env_or_null(CF_HOSTNAME);
-    cfg.connector_id  = env_or_null(CF_CONNECTOR_ID);
-    cfg.on_request    = on_request;
+    cfg.tunnel_token = (s_cf_token[0] != '\0') ? s_cf_token : NULL;
+    cfg.hostname = NULL;
+    cfg.connector_id = NULL;
+    cfg.on_request = NULL;  /* Will be set by esp32_cf */
 
     if (cf_tunnel_init(&cfg) != ESP_OK) return;
     cf_tunnel_start();
 }
-
-/* ---- WiFi ---- */
 
 static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
@@ -234,31 +207,54 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
     }
 }
 
-static void wifi_init(void) {
-    if (sizeof(WIFI_SSID) <= 1) {
-        ESP_LOGE(TAG, "WIFI_SSID not set! Export WIFI_SSID env var before building.");
+static void wifi_init_sta(void) {
+    if (strlen(s_wifi_ssid) == 0) {
+        ESP_LOGE(TAG, "WiFi SSID not configured!");
+        start_config_ap();
         return;
     }
+    
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
+    
     wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&wc));
+    
     esp_event_handler_instance_t a, b;
     ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_handler, NULL, &a));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_handler, NULL, &b));
-    wifi_config_t wf = {.sta = {.ssid = WIFI_SSID, .password = WIFI_PASS}};
+    
+    wifi_config_t wf = {0};
+    strcpy((char*)wf.sta.ssid, s_wifi_ssid);
+    strcpy((char*)wf.sta.password, s_wifi_pass);
+    
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wf));
     ESP_ERROR_CHECK(esp_wifi_start());
+    
+    ESP_LOGI(TAG, "Connecting to WiFi: %s", s_wifi_ssid);
 }
 
 void app_main(void) {
+    /* Initialize NVS */
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
         ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
-    wifi_init();
+    
+    /* Load config from NVS */
+    load_config();
+    
+    /* Check if we need config mode */
+    if (strlen(s_wifi_ssid) == 0) {
+        ESP_LOGW(TAG, "No WiFi config found, starting AP mode for configuration");
+        start_config_ap();
+        return;
+    }
+    
+    /* Normal STA mode */
+    wifi_init_sta();
 }

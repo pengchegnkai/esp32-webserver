@@ -1,0 +1,54 @@
+name: Build ESP32-S3 Firmware
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - uses: actions/checkout@v4
+      
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      
+      - name: Install dependencies
+        run: |
+          sudo -A apt-get update
+          sudo -A apt-get install -y git wget flex bison gperf python3-pip python3-venv cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
+          pip install --upgrade pip setuptools wheel
+      
+      - name: Setup ESP-IDF
+        run: |
+          mkdir -p ~/esp && cd ~/esp
+          git clone --depth 1 -b v5.1 --recursive https://github.com/espressif/esp-idf.git
+          cd esp-idf && ./install.sh esp32s3
+          echo "$HOME/esp/esp-idf" >> $GITHUB_PATH
+          echo "IDF_PATH=$HOME/esp/esp-idf" >> $GITHUB_ENV
+      
+      - name: Build
+        run: |
+          . $IDF_PATH/export.sh
+          python -m pip install --upgrade setuptools wheel
+          cd $GITHUB_WORKSPACE
+          idf.py set-target esp32s3
+          idf.py build
+      
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-s3-firmware
+          path: build/*.bin
+          retention-days: 30
+      
+      - name: Instructions
+        run: |
+          echo "## ✅ 编译成功！" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### 烧录后配置" >> $GITHUB_STEP_SUMMARY
+          echo "1. 烧录固件" >> $GITHUB_STEP_SUMMARY
+          echo "2. 连接 WiFi: ESP32-Setup" >> $GITHUB_STEP_SUMMARY
+          echo "3. 访问 http://192.168.4.1 配置" >> $GITHUB_STEP_SUMMARY
