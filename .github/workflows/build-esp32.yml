@@ -18,10 +18,14 @@ jobs:
         with:
           python-version: '3.10'
       
-      - name: Setup ESP-IDF
+      - name: Install ESP-IDF dependencies
         run: |
           sudo -A apt-get update
-          sudo -A apt-get install -y git wget flex bison gperf python3-pip python3-venv cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
+          sudo -A apt-get install -y git wget flex bison gperf python3-pip python3-venv python3-setuptools cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
+          pip install --upgrade pip setuptools wheel
+      
+      - name: Setup ESP-IDF
+        run: |
           mkdir -p ~/esp
           cd ~/esp
           git clone --depth 1 -b v5.1 --recursive https://github.com/espressif/esp-idf.git
@@ -29,6 +33,12 @@ jobs:
           ./install.sh esp32s3
           echo "$HOME/esp/esp-idf" >> $GITHUB_PATH
           echo "IDF_PATH=$HOME/esp/esp-idf" >> $GITHUB_ENV
+      
+      - name: Fix ESP-IDF Python environment
+        run: |
+          . $IDF_PATH/export.sh
+          # Ensure setuptools is available in ESP-IDF venv
+          python -m pip install --upgrade setuptools wheel
       
       - name: Build firmware
         run: |
