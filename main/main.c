@@ -7,11 +7,12 @@
 #include "nvs_flash.h"
 #include "esp_netif.h"
 #include "esp_littlefs.h"
-#include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_chip_info.h"
 #include "esp_http_server.h"
 #include "esp32_cf.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 /* ---- Configuration ---- */
 #define WIFI_RETRIES 5
@@ -20,7 +21,6 @@
 
 static const char *TAG = "main";
 static int s_retry = 0;
-static bool s_config_mode = false;
 static char s_wifi_ssid[WIFI_SSID_MAX] = "";
 static char s_wifi_pass[WIFI_PASS_MAX] = "";
 static char s_cf_token[512] = "";
@@ -63,7 +63,7 @@ static const char* config_html =
 "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
 "<title>ESP32 配置</title><style>body{font-family:system-ui;max-width:600px;margin:50px auto;padding:20px;background:#f5f5f5}"
 "h1{color:#333}form{background:white;padding:30px;border-radius:10px;box-shadow:0 2px 10px rgba(0,0,0,0.1)}"
-"label{display:block;margin:15px 0 5px;color:#666;font-weight:500}input{width:100%;padding:10px;border:1px solid #ddd;border-radius:5px;font-size:14px}"
+"label{display:block;margin:15px 0 5px;color:#666;font-weight:500}input{width:100%;padding:10px;border:1px solid #ddd;border-radius:5px;font-size:14px;box-sizing:border-box}"
 "button{width:100%;padding:12px;background:#4CAF50;color:white;border:none;border-radius:5px;font-size:16px;cursor:pointer;margin-top:20px}"
 "button:hover{background:#45a049}.info{background:#e3f2fd;padding:15px;border-radius:5px;margin-bottom:20px;color:#1976d2}</style></head>"
 "<body><h1>🔧 ESP32-S3 网络配置</h1>"
@@ -75,6 +75,11 @@ static const char* config_html =
 "<button type='submit'>保存配置</button>"
 "</form></body></html>";
 
+static void restart_task(void *arg) {
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    esp_restart();
+}
+
 static esp_err_t config_handler(httpd_req_t *req) {
     if (req->method == HTTP_GET) {
         httpd_resp_set_type(req, "text/html");
@@ -83,7 +88,7 @@ static esp_err_t config_handler(httpd_req_t *req) {
     }
     
     /* Parse POST data */
-    char buf[256];
+    char buf[512];
     int ret = httpd_req_recv(req, buf, sizeof(buf)-1);
     if (ret <= 0) return ESP_FAIL;
     buf[ret] = '\0';
@@ -98,28 +103,32 @@ static esp_err_t config_handler(httpd_req_t *req) {
         char *end = strchr(ssid, '&');
         if (end) *end = '\0';
         strncpy(s_wifi_ssid, ssid, WIFI_SSID_MAX-1);
+        s_wifi_ssid[WIFI_SSID_MAX-1] = '\0';
     }
     if (pass) {
         pass += 5;
         char *end = strchr(pass, '&');
         if (end) *end = '\0';
         strncpy(s_wifi_pass, pass, WIFI_PASS_MAX-1);
+        s_wifi_pass[WIFI_PASS_MAX-1] = '\0';
     }
     if (token) {
         token += 6;
         char *end = strchr(token, '&');
         if (end) *end = '\0';
         strncpy(s_cf_token, token, sizeof(s_cf_token)-1);
+        s_cf_token[sizeof(s_cf_token)-1] = '\0';
     }
     
     /* Save to NVS */
     save_config(s_wifi_ssid, s_wifi_pass, s_cf_token);
     
     httpd_resp_set_type(req, "text/html");
-    httpd_resp_send(req, "<h1>✅ 配置已保存！</h1><p>设备将重启并连接WiFi...</p>", strlen("<h1>✅ 配置已保存！</h1><p>设备将重启并连接WiFi...</p>"));
+    const char *msg = "<h1>✅ 配置已保存！</h1><p>设备将在3秒后重启并连接WiFi...</p>";
+    httpd_resp_send(req, msg, strlen(msg));
     
     /* Restart after 3 seconds */
-    esp_timer_start_once((esp_timer_handle_t)3000000, NULL);
+    xTaskCreate(restart_task, "restart", 2048, NULL, 5, NULL);
     
     return ESP_OK;
 }
@@ -189,7 +198,7 @@ static void start_tunnel(void) {
     cfg.tunnel_token = (s_cf_token[0] != '\0') ? s_cf_token : NULL;
     cfg.hostname = NULL;
     cfg.connector_id = NULL;
-    cfg.on_request = NULL;  /* Will be set by esp32_cf */
+    cfg.on_request = NULL;
 
     if (cf_tunnel_init(&cfg) != ESP_OK) return;
     cf_tunnel_start();
@@ -208,12 +217,6 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
 }
 
 static void wifi_init_sta(void) {
-    if (strlen(s_wifi_ssid) == 0) {
-        ESP_LOGE(TAG, "WiFi SSID not configured!");
-        start_config_ap();
-        return;
-    }
-    
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
