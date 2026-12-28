@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdbool.h>
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -16,7 +17,7 @@
 #include "led_strip.h"
 
 /* ---- Configuration ---- */
-#define WIFI_RETRIES 5
+#define WIFI_RETRIES 100
 #define WIFI_SSID_MAX 32
 #define WIFI_PASS_MAX 64
 
@@ -25,6 +26,8 @@ static int s_retry = 0;
 static char s_wifi_ssid[WIFI_SSID_MAX] = "";
 static char s_wifi_pass[WIFI_PASS_MAX] = "";
 static char s_cf_token[512] = "";
+static bool s_sta_mode = false;       /* STA netif exists (AP config mode = false) */
+static int  s_dhcp_wait = 0;          /* seconds without a DHCP lease */
 
 /* ---- RGB status LED (WS2812) ----
  * orange blink  - AP config mode (waiting for settings)
@@ -112,6 +115,48 @@ static void led_init(void) {
         return;
     }
     xTaskCreate(led_task, "led_task", 4096, NULL, 4, NULL);
+}
+
+/* ---- DHCP watchdog ----
+ * Some phone hotspots hand out leases slowly (or drop them). Keep the
+ * DHCP client waiting indefinitely: if no lease arrives within
+ * DHCP_RESTART_AFTER_S seconds while associated, restart the client so
+ * it starts a fresh DISCOVER cycle instead of silently giving up.
+ */
+#define DHCP_RESTART_AFTER_S 60
+
+static void net_watchdog_task(void *arg) {
+    (void)arg;
+    esp_netif_t *sta = NULL;
+    wifi_ap_record_t ap;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(10000));
+        if (!s_sta_mode) continue;
+        if (sta == NULL) {
+            sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+            if (sta == NULL) continue;
+        }
+        /* only act while associated with an AP */
+        if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) continue;
+
+        esp_netif_dhcp_status_t st;
+        if (esp_netif_dhcpc_get_status(sta, &st) != ESP_OK) continue;
+        if (st == ESP_NETIF_DHCP_STATUS_BOUND) {
+            s_dhcp_wait = 0;
+        } else if (st == ESP_NETIF_DHCP_STATUS_IN_PROGRESS) {
+            s_dhcp_wait += 10;
+            if (s_dhcp_wait >= DHCP_RESTART_AFTER_S) {
+                ESP_LOGW(TAG, "no DHCP lease for %ds, restarting DHCP client", s_dhcp_wait);
+                esp_netif_dhcpc_stop(sta);
+                vTaskDelay(pdMS_TO_TICKS(500));
+                esp_netif_dhcpc_start(sta);
+                s_dhcp_wait = 0;
+            }
+        } else if (st == ESP_NETIF_DHCP_STATUS_STOPPED) {
+            /* DHCP client not running while associated - kick it */
+            esp_netif_dhcpc_start(sta);
+        }
+    }
 }
 
 /* ---- NVS for persistent config ---- */
@@ -331,6 +376,7 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
 }
 
 static void wifi_init_sta(void) {
+    s_sta_mode = true;
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
@@ -352,6 +398,8 @@ static void wifi_init_sta(void) {
     s_led_mode = LED_MODE_WIFI_CONNECTING;
     
     ESP_LOGI(TAG, "Connecting to WiFi: %s", s_wifi_ssid);
+    
+    xTaskCreate(net_watchdog_task, "net_watchdog", 4096, NULL, 3, NULL);
 }
 
 void app_main(void) {
