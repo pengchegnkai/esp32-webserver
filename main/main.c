@@ -100,6 +100,7 @@ static void led_task(void *arg) {
 static void led_init(void) {
     led_strip_config_t strip_config = {
         .strip_gpio_num = RGB_LED_GPIO,
+        .max_leds = RGB_LED_NUM,
         .led_pixel_format = LED_PIXEL_FORMAT_GRB,
         .led_model = LED_MODEL_WS2812,
     };
@@ -110,7 +111,7 @@ static void led_init(void) {
         ESP_LOGW(TAG, "RGB LED init failed - status LED disabled");
         return;
     }
-    xTaskCreate(led_task, "led_task", 2048, NULL, 4, NULL);
+    xTaskCreate(led_task, "led_task", 4096, NULL, 4, NULL);
 }
 
 /* ---- NVS for persistent config ---- */
