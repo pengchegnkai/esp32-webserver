@@ -322,6 +322,10 @@ static void start_config_ap(void) {
     };
     esp_wifi_set_config(WIFI_IF_AP, &ap_config);
     esp_wifi_start();
+    /* Weak OTG power can brown out the board during WiFi TX bursts
+       (association succeeded but DHCP traffic killed the link on this
+       setup). Cap TX power to reduce peak current draw. */
+    esp_wifi_set_max_tx_power(34);  /* 34 * 0.25 = 8.5 dBm */
     s_led_mode = LED_MODE_AP_CONFIG;
     
     /* Start HTTP server */
@@ -410,6 +414,10 @@ static void wifi_init_sta(void) {
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wf));
     ESP_ERROR_CHECK(esp_wifi_start());
+    /* Weak OTG power can brown out the board during WiFi TX bursts
+       (association succeeded but DHCP traffic killed the link on this
+       setup). Cap TX power to reduce peak current draw. */
+    esp_wifi_set_max_tx_power(34);  /* 34 * 0.25 = 8.5 dBm */
     s_led_mode = LED_MODE_WIFI_CONNECTING;
     
     ESP_LOGI(TAG, "Connecting to WiFi: %s", s_wifi_ssid);
