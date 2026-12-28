@@ -43,6 +43,7 @@ static int64_t s_sta_started_us = 0;  /* when STA mode started */
  */
 #define RGB_LED_GPIO 48
 #define RGB_LED_NUM  1
+#define RGB_LED_BRIGHTNESS 30  /* percent of full scale */
 
 typedef enum {
     LED_MODE_OFF,
@@ -57,6 +58,10 @@ static led_strip_handle_t s_led;
 static volatile led_mode_t s_led_mode = LED_MODE_OFF;
 
 static void led_set_color(uint8_t r, uint8_t g, uint8_t b) {
+    /* scale to RGB_LED_BRIGHTNESS percent */
+    r = (uint8_t)(r * RGB_LED_BRIGHTNESS / 100);
+    g = (uint8_t)(g * RGB_LED_BRIGHTNESS / 100);
+    b = (uint8_t)(b * RGB_LED_BRIGHTNESS / 100);
     led_strip_set_pixel(s_led, 0, r, g, b);
     led_strip_refresh(s_led);
 }
