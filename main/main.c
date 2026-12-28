@@ -13,6 +13,7 @@
 #include "esp32_cf.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "led_strip.h"
 
 /* ---- Configuration ---- */
 #define WIFI_RETRIES 5
@@ -24,6 +25,93 @@ static int s_retry = 0;
 static char s_wifi_ssid[WIFI_SSID_MAX] = "";
 static char s_wifi_pass[WIFI_PASS_MAX] = "";
 static char s_cf_token[512] = "";
+
+/* ---- RGB status LED (WS2812) ----
+ * orange blink  - AP config mode (waiting for settings)
+ * blue breathe  - connecting to WiFi
+ * cyan blink    - WiFi connected, tunnel establishing
+ * green solid   - tunnel established
+ * red blink     - WiFi lost, reconnecting
+ * Change RGB_LED_GPIO if your board wires the LED to another pin.
+ */
+#define RGB_LED_GPIO 48
+#define RGB_LED_NUM  1
+
+typedef enum {
+    LED_MODE_OFF,
+    LED_MODE_AP_CONFIG,
+    LED_MODE_WIFI_CONNECTING,
+    LED_MODE_TUNNEL_CONNECTING,
+    LED_MODE_TUNNEL_CONNECTED,
+    LED_MODE_WIFI_ERROR,
+} led_mode_t;
+
+static led_strip_handle_t s_led;
+static volatile led_mode_t s_led_mode = LED_MODE_OFF;
+
+static void led_set_color(uint8_t r, uint8_t g, uint8_t b) {
+    led_strip_set_pixel(s_led, 0, r, g, b);
+    led_strip_refresh(s_led);
+}
+
+static void led_task(void *arg) {
+    (void)arg;
+    uint32_t tick = 0;
+    uint32_t phase = 0;
+    for (;;) {
+        switch (s_led_mode) {
+        case LED_MODE_AP_CONFIG: /* orange blink */
+            if (tick % 25 < 12) led_set_color(255, 120, 0);
+            else                led_set_color(0, 0, 0);
+            break;
+        case LED_MODE_WIFI_CONNECTING: { /* blue breathe, 1s cycle */
+            uint8_t b = (phase < 25) ? (uint8_t)(phase * 255 / 25)
+                                     : (uint8_t)((50 - phase) * 255 / 25);
+            led_set_color(0, 0, b);
+            break;
+        }
+        case LED_MODE_TUNNEL_CONNECTING: /* cyan blink */
+            if (tick % 30 < 15) led_set_color(0, 180, 220);
+            else                led_set_color(0, 0, 0);
+            /* poll tunnel state ~1x per second */
+            if (phase == 0 && tick > 0 && cf_tunnel_is_connected())
+                s_led_mode = LED_MODE_TUNNEL_CONNECTED;
+            break;
+        case LED_MODE_TUNNEL_CONNECTED: /* green solid */
+            led_set_color(0, 255, 60);
+            /* tunnel may drop while WiFi stays up */
+            if (phase == 0 && !cf_tunnel_is_connected())
+                s_led_mode = LED_MODE_TUNNEL_CONNECTING;
+            break;
+        case LED_MODE_WIFI_ERROR: /* red fast blink */
+            if (tick % 12 < 6) led_set_color(255, 0, 0);
+            else               led_set_color(0, 0, 0);
+            break;
+        default:
+            led_set_color(0, 0, 0);
+            break;
+        }
+        tick++;
+        phase = (phase + 1) % 50;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+static void led_init(void) {
+    led_strip_config_t strip_config = {
+        .strip_gpio_num = RGB_LED_GPIO,
+        .led_pixel_format = LED_PIXEL_FORMAT_GRB,
+        .led_model = LED_MODEL_WS2812,
+    };
+    led_strip_rmt_config_t rmt_config = {
+        .resolution_hz = 10 * 1000 * 1000,
+    };
+    if (led_strip_new_rmt_device(&strip_config, &rmt_config, &s_led) != ESP_OK) {
+        ESP_LOGW(TAG, "RGB LED init failed - status LED disabled");
+        return;
+    }
+    xTaskCreate(led_task, "led_task", 2048, NULL, 4, NULL);
+}
 
 /* ---- NVS for persistent config ---- */
 static esp_err_t save_config(const char *ssid, const char *pass, const char *token) {
@@ -176,6 +264,7 @@ static void start_config_ap(void) {
     };
     esp_wifi_set_config(WIFI_IF_AP, &ap_config);
     esp_wifi_start();
+    s_led_mode = LED_MODE_AP_CONFIG;
     
     /* Start HTTP server */
     httpd_config_t http_config = HTTPD_DEFAULT_CONFIG();
@@ -230,10 +319,12 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         int reason = data ? (int)((wifi_event_sta_disconnected_t *)data)->reason : -1;
         ESP_LOGW(TAG, "WiFi disconnected (reason=%d), retry %d/%d", reason, s_retry + 1, WIFI_RETRIES);
+        s_led_mode = LED_MODE_WIFI_ERROR;
         if (s_retry < WIFI_RETRIES) { esp_wifi_connect(); s_retry++; }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         s_retry = 0;
         ESP_LOGI(TAG, "IP: " IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
+        s_led_mode = LED_MODE_TUNNEL_CONNECTING;
         start_tunnel();
     }
 }
@@ -257,11 +348,14 @@ static void wifi_init_sta(void) {
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wf));
     ESP_ERROR_CHECK(esp_wifi_start());
+    s_led_mode = LED_MODE_WIFI_CONNECTING;
     
     ESP_LOGI(TAG, "Connecting to WiFi: %s", s_wifi_ssid);
 }
 
 void app_main(void) {
+    led_init();
+    
     /* Initialize NVS */
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {

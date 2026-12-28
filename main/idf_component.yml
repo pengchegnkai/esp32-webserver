@@ -1,4 +1,5 @@
 dependencies:
+  led_strip: "^2.4.0"
   esp_littlefs:
     git: https://github.com/joltwallet/esp_littlefs.git
   esp32-cf:
