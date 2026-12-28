@@ -80,6 +80,22 @@ static void restart_task(void *arg) {
     esp_restart();
 }
 
+/* application/x-www-form-urlencoded decode: '+' -> space, %XX -> byte */
+static void urldecode_inplace(char *s) {
+    char *w = s;
+    while (*s) {
+        if (*s == '+') { *w++ = ' '; s++; }
+        else if (*s == '%' && s[1] && s[2]) {
+            char hex[3] = { s[1], s[2], 0 };
+            *w++ = (char)strtol(hex, NULL, 16);
+            s += 3;
+        } else {
+            *w++ = *s++;
+        }
+    }
+    *w = '\0';
+}
+
 static esp_err_t config_handler(httpd_req_t *req) {
     if (req->method == HTTP_GET) {
         httpd_resp_set_type(req, "text/html");
@@ -104,6 +120,7 @@ static esp_err_t config_handler(httpd_req_t *req) {
         if (end) *end = '\0';
         strncpy(s_wifi_ssid, ssid, WIFI_SSID_MAX-1);
         s_wifi_ssid[WIFI_SSID_MAX-1] = '\0';
+        urldecode_inplace(s_wifi_ssid);
     }
     if (pass) {
         pass += 5;
@@ -111,6 +128,7 @@ static esp_err_t config_handler(httpd_req_t *req) {
         if (end) *end = '\0';
         strncpy(s_wifi_pass, pass, WIFI_PASS_MAX-1);
         s_wifi_pass[WIFI_PASS_MAX-1] = '\0';
+        urldecode_inplace(s_wifi_pass);
     }
     if (token) {
         token += 6;
@@ -118,6 +136,7 @@ static esp_err_t config_handler(httpd_req_t *req) {
         if (end) *end = '\0';
         strncpy(s_cf_token, token, sizeof(s_cf_token)-1);
         s_cf_token[sizeof(s_cf_token)-1] = '\0';
+        urldecode_inplace(s_cf_token);
     }
     
     /* Save to NVS */
@@ -209,6 +228,8 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        int reason = data ? (int)((wifi_event_sta_disconnected_t *)data)->reason : -1;
+        ESP_LOGW(TAG, "WiFi disconnected (reason=%d), retry %d/%d", reason, s_retry + 1, WIFI_RETRIES);
         if (s_retry < WIFI_RETRIES) { esp_wifi_connect(); s_retry++; }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         s_retry = 0;
