@@ -9,6 +9,7 @@
 #include "esp_netif.h"
 #include "esp_littlefs.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "esp_chip_info.h"
 #include "esp_http_server.h"
 #include "esp32_cf.h"
@@ -18,6 +19,7 @@
 
 /* ---- Configuration ---- */
 #define WIFI_RETRIES 100
+#define CONFIG_FALLBACK_AFTER_S 600  /* 10 min without IP -> re-enter config mode */
 #define WIFI_SSID_MAX 32
 #define WIFI_PASS_MAX 64
 
@@ -28,6 +30,8 @@ static char s_wifi_pass[WIFI_PASS_MAX] = "";
 static char s_cf_token[512] = "";
 static bool s_sta_mode = false;       /* STA netif exists (AP config mode = false) */
 static int  s_dhcp_wait = 0;          /* seconds without a DHCP lease */
+static bool s_got_ip = false;         /* first successful DHCP lease */
+static int64_t s_sta_started_us = 0;  /* when STA mode started */
 
 /* ---- RGB status LED (WS2812) ----
  * orange blink  - AP config mode (waiting for settings)
@@ -132,6 +136,17 @@ static void net_watchdog_task(void *arg) {
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(10000));
         if (!s_sta_mode) continue;
+
+        /* 10 minutes without an IP -> wipe config and re-enter config mode */
+        if (!s_got_ip) {
+            int64_t up = (esp_timer_get_time() - s_sta_started_us) / 1000000;
+            if (up >= CONFIG_FALLBACK_AFTER_S) {
+                ESP_LOGW(TAG, "no IP for %d min - clearing config, entering setup mode", (int)(up / 60));
+                nvs_flash_erase();
+                esp_restart();
+            }
+        }
+
         if (sta == NULL) {
             sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
             if (sta == NULL) continue;
@@ -369,6 +384,7 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
         if (s_retry < WIFI_RETRIES) { esp_wifi_connect(); s_retry++; }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         s_retry = 0;
+        s_got_ip = true;
         ESP_LOGI(TAG, "IP: " IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
         s_led_mode = LED_MODE_TUNNEL_CONNECTING;
         start_tunnel();
@@ -377,6 +393,8 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
 
 static void wifi_init_sta(void) {
     s_sta_mode = true;
+    s_got_ip = false;
+    s_sta_started_us = esp_timer_get_time();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
