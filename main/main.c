@@ -154,11 +154,9 @@ static void net_watchdog_task(void *arg) {
         /* only act while associated with an AP */
         if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) continue;
 
-        esp_netif_dhcp_status_t st;
-        if (esp_netif_dhcpc_get_status(sta, &st) != ESP_OK) continue;
-        if (s_got_ip) {
-            s_dhcp_wait = 0;
-        } else if (st == ESP_NETIF_DHCP_STATUS_STARTED) {
+        if (!s_got_ip) {
+            /* associated but no lease yet - restart the DHCP client every
+               DHCP_RESTART_AFTER_S seconds to start a fresh DISCOVER cycle */
             s_dhcp_wait += 10;
             if (s_dhcp_wait >= DHCP_RESTART_AFTER_S) {
                 ESP_LOGW(TAG, "no DHCP lease for %ds, restarting DHCP client", s_dhcp_wait);
@@ -167,9 +165,8 @@ static void net_watchdog_task(void *arg) {
                 esp_netif_dhcpc_start(sta);
                 s_dhcp_wait = 0;
             }
-        } else if (st == ESP_NETIF_DHCP_STATUS_INIT || st == ESP_NETIF_DHCP_STATUS_STOPPED) {
-            /* DHCP client not running while associated - kick it */
-            esp_netif_dhcpc_start(sta);
+        } else {
+            s_dhcp_wait = 0;
         }
     }
 }
