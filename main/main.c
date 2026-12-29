@@ -2,11 +2,13 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <time.h>
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "nvs_flash.h"
 #include "esp_netif.h"
+#include "esp_netif_sntp.h"
 #include "esp_littlefs.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -358,6 +360,40 @@ static void start_config_ap(void) {
 }
 
 /* ---- Normal WiFi STA mode ---- */
+
+/* TLS certificate validation checks the server cert's "not before" date
+ * against the system clock. The ESP32 has no battery-backed RTC, so every
+ * boot starts near the Unix epoch (1970) until something sets it - without
+ * this, every HTTPS handshake (including the Cloudflare quick-tunnel API
+ * call) fails cert validation even though WiFi/IP and plain TCP are fine. */
+#define SNTP_SYNC_TIMEOUT_MS 10000
+#define SNTP_SYNC_RETRIES 3
+
+static void sync_system_time(void) {
+    time_t now = time(NULL);
+    if (now > 1700000000) {  /* already synced (sometime after Nov 2023) */
+        return;
+    }
+
+    ESP_LOGI(TAG, "Syncing system time via SNTP...");
+    esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    esp_netif_sntp_init(&config);
+
+    for (int i = 0; i < SNTP_SYNC_RETRIES; i++) {
+        esp_err_t err = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(SNTP_SYNC_TIMEOUT_MS));
+        if (err == ESP_OK) {
+            now = time(NULL);
+            ESP_LOGI(TAG, "Time synced: %s", ctime(&now));
+            esp_netif_sntp_deinit();
+            return;
+        }
+        ESP_LOGW(TAG, "SNTP sync attempt %d/%d failed, retrying", i + 1, SNTP_SYNC_RETRIES);
+    }
+    ESP_LOGW(TAG, "SNTP sync failed after %d attempts - HTTPS requests will likely fail "
+                  "cert validation", SNTP_SYNC_RETRIES);
+    esp_netif_sntp_deinit();
+}
+
 static void start_tunnel(void) {
     /* Mount LittleFS */
     esp_vfs_littlefs_conf_t fs = {
@@ -390,6 +426,7 @@ static void start_tunnel(void) {
  * crash from the system event loop and gives it room to actually run. */
 static void tunnel_start_task(void *arg) {
     (void)arg;
+    sync_system_time();
     start_tunnel();
     vTaskDelete(NULL);
 }
