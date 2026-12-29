@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <time.h>
+#include <inttypes.h>
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -30,6 +31,9 @@ static int s_retry = 0;
 static char s_wifi_ssid[WIFI_SSID_MAX] = "";
 static char s_wifi_pass[WIFI_PASS_MAX] = "";
 static char s_cf_token[512] = "";
+static char s_ip_str[16] = "0.0.0.0";
+static volatile uint32_t s_http_requests = 0;
+static bool s_fs_mounted = false;
 static bool s_sta_mode = false;       /* STA netif exists (AP config mode = false) */
 static int  s_dhcp_wait = 0;          /* seconds without a DHCP lease */
 static bool s_got_ip = false;         /* first successful DHCP lease */
@@ -395,17 +399,6 @@ static void sync_system_time(void) {
 }
 
 static void start_tunnel(void) {
-    /* Mount LittleFS */
-    esp_vfs_littlefs_conf_t fs = {
-        .base_path = "/www",
-        .partition_label = "www",
-        .format_if_mount_failed = true,
-    };
-    if (esp_vfs_littlefs_register(&fs) != ESP_OK) {
-        ESP_LOGE(TAG, "LittleFS mount failed");
-        return;
-    }
-
     cf_tunnel_config_t cfg = CF_TUNNEL_CONFIG_DEFAULT();
     cfg.tunnel_token = (s_cf_token[0] != '\0') ? s_cf_token : NULL;
     cfg.hostname = NULL;
@@ -414,6 +407,126 @@ static void start_tunnel(void) {
 
     if (cf_tunnel_init(&cfg) != ESP_OK) return;
     cf_tunnel_start();
+}
+
+/* ---- Local LAN status page (served directly, no tunnel needed) ----
+ * Renders data/index.html (uploaded to the "www" LittleFS partition via
+ * `pio run -t uploadfs`), substituting its {{server.*}} tags with live
+ * values, same template the Cloudflare-side page would use. */
+static esp_err_t mount_www_fs(void) {
+    if (s_fs_mounted) return ESP_OK;
+    esp_vfs_littlefs_conf_t fs = {
+        .base_path = "/www",
+        .partition_label = "www",
+        .format_if_mount_failed = true,
+    };
+    esp_err_t err = esp_vfs_littlefs_register(&fs);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "LittleFS mount failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    s_fs_mounted = true;
+    return ESP_OK;
+}
+
+/* Replaces every "{{server.<tag>}}" occurrence in tmpl with the matching
+ * value from tags/values (parallel arrays, n entries) and writes the
+ * result into out (NUL-terminated, truncated to fit out_size). Unknown
+ * tags are left as-is. */
+static void render_template(const char *tmpl, char *out, size_t out_size,
+                             const char *tags[], const char *values[], int n) {
+    size_t w = 0;
+    const char *p = tmpl;
+    while (*p && w + 1 < out_size) {
+        if (p[0] == '{' && p[1] == '{') {
+            const char *end = strstr(p, "}}");
+            if (end) {
+                size_t tag_len = (size_t)(end - (p + 2));
+                int matched = 0;
+                for (int i = 0; i < n; i++) {
+                    if (strlen(tags[i]) == tag_len && strncmp(p + 2, tags[i], tag_len) == 0) {
+                        size_t vlen = strlen(values[i]);
+                        if (w + vlen >= out_size) vlen = out_size - w - 1;
+                        memcpy(out + w, values[i], vlen);
+                        w += vlen;
+                        matched = 1;
+                        break;
+                    }
+                }
+                if (matched) { p = end + 2; continue; }
+            }
+        }
+        out[w++] = *p++;
+    }
+    out[w] = '\0';
+}
+
+static esp_err_t status_page_handler(httpd_req_t *req) {
+    s_http_requests++;
+
+    FILE *f = fopen("/www/index.html", "r");
+    if (!f) {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "index.html not found on www partition");
+        return ESP_OK;
+    }
+    char tmpl[4096];
+    size_t len = fread(tmpl, 1, sizeof(tmpl) - 1, f);
+    tmpl[len] = '\0';
+    fclose(f);
+
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+    char chip_str[32];
+    snprintf(chip_str, sizeof(chip_str), "%s (rev v%d.%d)", CONFIG_IDF_TARGET,
+             chip.revision / 100, chip.revision % 100);
+
+    wifi_ap_record_t ap = {0};
+    esp_wifi_sta_get_ap_info(&ap);
+    char rssi_str[8];
+    snprintf(rssi_str, sizeof(rssi_str), "%d", ap.rssi);
+
+    char heap_str[16], uptime_str[16], requests_str[16];
+    snprintf(heap_str, sizeof(heap_str), "%" PRIu32, esp_get_free_heap_size());
+    snprintf(uptime_str, sizeof(uptime_str), "%lld", esp_timer_get_time() / 1000000);
+    snprintf(requests_str, sizeof(requests_str), "%" PRIu32, s_http_requests);
+
+    const char *tags[] = {
+        "server.chip", "server.ip", "server.hostname", "server.edge",
+        "server.heap", "server.uptime", "server.requests",
+        "server.wifi.ssid", "server.wifi.rssi",
+    };
+    const char *values[] = {
+        chip_str, s_ip_str, s_ip_str, "LAN (no tunnel)",
+        heap_str, uptime_str, requests_str,
+        (const char *)ap.ssid, rssi_str,
+    };
+
+    static char out[4096];
+    render_template(tmpl, out, sizeof(out), tags, values, sizeof(tags) / sizeof(tags[0]));
+
+    httpd_resp_set_type(req, "text/html");
+    httpd_resp_send(req, out, strlen(out));
+    return ESP_OK;
+}
+
+static esp_err_t local_http_start(void) {
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.server_port = 80;
+    config.stack_size = 8192;  /* status_page_handler buffers a 4KB template on the stack */
+    httpd_handle_t server = NULL;
+    esp_err_t err = httpd_start(&server, &config);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Local HTTP server failed to start: %s", esp_err_to_name(err));
+        return err;
+    }
+    httpd_uri_t status_uri = {
+        .uri = "/",
+        .method = HTTP_GET,
+        .handler = status_page_handler,
+    };
+    httpd_register_uri_handler(server, &status_uri);
+    ESP_LOGI(TAG, "Local status page at http://%s/", s_ip_str);
+    return ESP_OK;
 }
 
 /* Runs start_tunnel() (LittleFS mount + Cloudflare tunnel init) on its own
@@ -426,6 +539,10 @@ static void start_tunnel(void) {
  * crash from the system event loop and gives it room to actually run. */
 static void tunnel_start_task(void *arg) {
     (void)arg;
+    mount_www_fs();
+    /* Local LAN access doesn't need internet/TLS, so bring it up first -
+       it works even if the SNTP sync or the Cloudflare tunnel below fail. */
+    local_http_start();
     sync_system_time();
     start_tunnel();
     vTaskDelete(NULL);
@@ -442,6 +559,7 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         s_retry = 0;
         s_got_ip = true;
+        esp_ip4addr_ntoa(&((ip_event_got_ip_t *)data)->ip_info.ip, s_ip_str, sizeof(s_ip_str));
         ESP_LOGI(TAG, "IP: " IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
         s_led_mode = LED_MODE_TUNNEL_CONNECTING;
         xTaskCreate(tunnel_start_task, "tunnel_start", 8192, NULL, 5, NULL);
