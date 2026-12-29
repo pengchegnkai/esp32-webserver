@@ -380,6 +380,20 @@ static void start_tunnel(void) {
     cf_tunnel_start();
 }
 
+/* Runs start_tunnel() (LittleFS mount + Cloudflare tunnel init) on its own
+ * task with a generous stack, instead of inline in the WiFi/IP event
+ * callback. That callback executes on the "sys_evt" task, which has a
+ * small default stack; a corrupted LittleFS partition's error-recovery
+ * path (or the tunnel library's own init work) can use enough stack to
+ * overflow it, crashing and rebooting the whole device right after it
+ * gets an IP. Doing the heavy work on a dedicated task isolates any such
+ * crash from the system event loop and gives it room to actually run. */
+static void tunnel_start_task(void *arg) {
+    (void)arg;
+    start_tunnel();
+    vTaskDelete(NULL);
+}
+
 static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *data) {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
@@ -393,7 +407,7 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
         s_got_ip = true;
         ESP_LOGI(TAG, "IP: " IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
         s_led_mode = LED_MODE_TUNNEL_CONNECTING;
-        start_tunnel();
+        xTaskCreate(tunnel_start_task, "tunnel_start", 8192, NULL, 5, NULL);
     }
 }
 
