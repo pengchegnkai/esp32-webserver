@@ -65,11 +65,10 @@ jobs:
         run: |
           . $IDF_PATH/export.sh
           cd $GITHUB_WORKSPACE
-          # ESP-IDF v5.1 的 mklfs.py 位置
-          MKFS="$IDF_PATH/components/littlefs/mklfs.py"
-          [ -f "$MKFS" ] || { echo "mklfs.py not found at $MKFS"; find $IDF_PATH -name 'mklfs*' 2>/dev/null; exit 1; }
+          # esp_littlefs 组件用 littlefs-python 生成镜像（ESP-IDF v5.1 官方方式）
+          python3 -m pip install littlefs-python
           # 分区表里 www 分区: offset 0x290000, size 0x170000 (1441792 bytes)
-          python3 "$MKFS" -b 4096 data build/littlefs.bin 1441792 || { echo "mklfs failed"; exit 1; }
+          python3 -m littlefs create data build/littlefs.bin -v --fs-size=1441792 --name-max=256 --block-size=4096 || { echo "littlefs create failed"; exit 1; }
           ls -la build/littlefs.bin
       
       - uses: actions/upload-artifact@v4
