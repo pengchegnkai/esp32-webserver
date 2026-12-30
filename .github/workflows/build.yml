@@ -51,7 +51,7 @@ jobs:
           for i in 1 2 3; do
             echo "=== Build attempt $i ==="
             rm -rf managed_components build
-            if idf.py set-target esp32s3 && idf.py build; then
+            if idf.py set-target esp32s3 && idf.py build && idf.py create-app-image && idf.py build-littlefs; then
               echo "Build succeeded on attempt $i"
               exit 0
             fi
@@ -68,6 +68,7 @@ jobs:
             build/*.bin
             build/bootloader/bootloader.bin
             build/partition_table/partition-table.bin
+            build/littlefs.bin
           retention-days: 30
       
       - name: Instructions
