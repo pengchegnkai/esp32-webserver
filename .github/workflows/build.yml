@@ -63,14 +63,13 @@ jobs:
       
       - name: Build LittleFS image
         run: |
-          # 用 ESP-IDF 的 mklfs 工具把 data/ 打包成文件系统镜像
           . $IDF_PATH/export.sh
           cd $GITHUB_WORKSPACE
-          MKFS="$HOME/.espressif/python_env/idf5.1_py3.10_env/bin/mklfs.py"
-          [ -f "$MKFS" ] || MKFS="$(find $HOME/.espressif -name 'mklfs.py' -type f 2>/dev/null | head -1)"
-          [ -n "$MKFS" ] || { echo "mklfs.py not found"; exit 1; }
-          # 分区表里 www 分区: offset 0x290000, size 0x170000 (1.44MB)
-          "$MKFS" -b 4096 data build/littlefs.bin 1441792 || { echo "mklfs failed"; exit 1; }
+          # ESP-IDF v5.1 的 mklfs.py 位置
+          MKFS="$IDF_PATH/components/littlefs/mklfs.py"
+          [ -f "$MKFS" ] || { echo "mklfs.py not found at $MKFS"; find $IDF_PATH -name 'mklfs*' 2>/dev/null; exit 1; }
+          # 分区表里 www 分区: offset 0x290000, size 0x170000 (1441792 bytes)
+          python3 "$MKFS" -b 4096 data build/littlefs.bin 1441792 || { echo "mklfs failed"; exit 1; }
           ls -la build/littlefs.bin
       
       - uses: actions/upload-artifact@v4
