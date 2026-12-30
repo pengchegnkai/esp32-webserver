@@ -25,17 +25,21 @@ jobs:
       - name: Setup ESP-IDF
         run: |
           mkdir -p ~/esp && cd ~/esp
-          git clone --depth 1 -b v5.1 --recursive https://github.com/espressif/esp-idf.git
+          # v5.1 的 mbedtls 不支持 TLS 1.3（官方 FAQ），Cloudflare Tunnel 需要 v5.2+
+          git clone --depth 1 -b v5.2 --recursive https://github.com/espressif/esp-idf.git
           cd esp-idf
           ./install.sh esp32s3
           echo "$HOME/esp/esp-idf" >> $GITHUB_PATH
           echo "IDF_PATH=$HOME/esp/esp-idf" >> $GITHUB_ENV
       
-      - name: Downgrade setuptools (v5.1 needs pkg_resources)
+      - name: Downgrade setuptools (needs pkg_resources)
         run: |
-          VENV="$HOME/.espressif/python_env/idf5.1_py3.10_env"
-          "$VENV/bin/python" -m pip install --force-reinstall "setuptools<81"
-          "$VENV/bin/python" -c "import pkg_resources; print('pkg_resources OK')"
+          # 找到 ESP-IDF 创建的 venv 并降级 setuptools（新版移除了 pkg_resources）
+          VENV_DIR="$(find $HOME/.espressif/python_env -maxdepth 1 -type d -name 'idf*_py*' 2>/dev/null | head -1)"
+          if [ -n "$VENV_DIR" ]; then
+            "$VENV_DIR/bin/python" -m pip install --force-reinstall "setuptools<81"
+            "$VENV_DIR/bin/python" -c "import pkg_resources; print('pkg_resources OK')"
+          fi
       
       - name: Clean stale component state
         run: |
