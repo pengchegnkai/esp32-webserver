@@ -399,6 +399,11 @@ static void sync_system_time(void) {
 }
 
 static void start_tunnel(void) {
+    /* mbedtls debug: print the exact handshake step where -0x6C00 occurs
+       in token mode (quick-tunnel mode via esp_http_client works fine). */
+    extern void mbedtls_debug_set_threshold(int threshold);
+    mbedtls_debug_set_threshold(4);
+
     cf_tunnel_config_t cfg = CF_TUNNEL_CONFIG_DEFAULT();
     cfg.tunnel_token = (s_cf_token[0] != '\0') ? s_cf_token : NULL;
     cfg.hostname = NULL;
