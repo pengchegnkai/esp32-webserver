@@ -399,6 +399,12 @@ static void sync_system_time(void) {
 }
 
 static void start_tunnel(void) {
+    /* mbedtls debug: print the exact handshake step where -0x6C00 occurs.
+       ESP-IDF FAQ recommends this to diagnose TLS failures. Level 3 = debug
+       (0=none,1=error,2=warn,3=info,4=debug). */
+    extern void mbedtls_debug_set_threshold(int threshold);
+    mbedtls_debug_set_threshold(4);
+
     cf_tunnel_config_t cfg = CF_TUNNEL_CONFIG_DEFAULT();
     cfg.tunnel_token = (s_cf_token[0] != '\0') ? s_cf_token : NULL;
     cfg.hostname = NULL;
