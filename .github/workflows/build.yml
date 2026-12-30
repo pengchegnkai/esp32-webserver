@@ -51,15 +51,27 @@ jobs:
           for i in 1 2 3; do
             echo "=== Build attempt $i ==="
             rm -rf managed_components build
-            if idf.py set-target esp32s3 && idf.py build && idf.py create-app-image && idf.py build-littlefs; then
-              echo "Build succeeded on attempt $i"
-              exit 0
+            if idf.py set-target esp32s3 && idf.py build; then
+              echo "App build succeeded on attempt $i"
+              break
             fi
             echo "Attempt $i failed, retrying in 10s..."
+            rm -rf managed_components build
             sleep 10
           done
-          echo "Build failed after 3 attempts"
-          exit 1
+          test -f build/esp32-cf-webserver.bin || { echo "App binary missing"; exit 1; }
+      
+      - name: Build LittleFS image
+        run: |
+          # 用 ESP-IDF 的 mklfs 工具把 data/ 打包成文件系统镜像
+          . $IDF_PATH/export.sh
+          cd $GITHUB_WORKSPACE
+          MKFS="$HOME/.espressif/python_env/idf5.1_py3.10_env/bin/mklfs.py"
+          [ -f "$MKFS" ] || MKFS="$(find $HOME/.espressif -name 'mklfs.py' -type f 2>/dev/null | head -1)"
+          [ -n "$MKFS" ] || { echo "mklfs.py not found"; exit 1; }
+          # 分区表里 www 分区: offset 0x290000, size 0x170000 (1.44MB)
+          "$MKFS" -b 4096 data build/littlefs.bin 1441792 || { echo "mklfs failed"; exit 1; }
+          ls -la build/littlefs.bin
       
       - uses: actions/upload-artifact@v4
         with:
