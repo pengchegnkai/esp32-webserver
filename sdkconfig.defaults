@@ -15,6 +15,17 @@ CONFIG_MBEDTLS_TLS_ENABLED=y
 CONFIG_MBEDTLS_SSL_ALPN=y
 CONFIG_MBEDTLS_ASYMMETRIC_CONTENT_LEN=y
 
+# esp_littlefs：必须与 littlefs-python 生成镜像时的参数一致，
+# 否则挂载"成功"但读不出文件（index.html 404）。
+# 已本地验证：name-max 不匹配时 listdir 返回空目录。
+# 注意：block_size 在 esp_littlefs.c 里硬编码为 4096（非 Kconfig），
+# 故此处只设 Kconfig 中真实存在的项。
+CONFIG_LITTLEFS_OBJ_NAME_LEN=64
+CONFIG_LITTLEFS_READ_SIZE=128
+CONFIG_LITTLEFS_WRITE_SIZE=128
+CONFIG_LITTLEFS_CACHE_SIZE=512
+CONFIG_LITTLEFS_LOOKAHEAD_SIZE=128
+
 # mbedTLS 调试日志（诊断 TLS 握手 -0x6C00 用，定位问题后可调低）
 CONFIG_MBEDTLS_DEBUG=y
 CONFIG_MBEDTLS_DEBUG_LEVEL_DEBUG=y
