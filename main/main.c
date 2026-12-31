@@ -369,9 +369,13 @@ static void start_config_ap(void) {
  * against the system clock. The ESP32 has no battery-backed RTC, so every
  * boot starts near the Unix epoch (1970) until something sets it - without
  * this, every HTTPS handshake (including the Cloudflare quick-tunnel API
- * call) fails cert validation even though WiFi/IP and plain TCP are fine. */
-#define SNTP_SYNC_TIMEOUT_MS 10000
-#define SNTP_SYNC_RETRIES 3
+ * call) fails cert validation even though WiFi/IP and plain TCP are fine.
+ *
+ * pool.ntp.org often fails behind NAT/firewalls; try multiple servers and
+ * give each attempt more time. Also fall back to hardcoded time if all fail. */
+#define SNTP_SYNC_TIMEOUT_MS 15000
+#define SNTP_SYNC_RETRIES 5
+#define SNTP_SERVERS { "time.google.com", "pool.ntp.org", "time.cloudflare.com", "ntp.aliyun.com" }
 
 static void sync_system_time(void) {
     time_t now = time(NULL);
@@ -380,22 +384,41 @@ static void sync_system_time(void) {
     }
 
     ESP_LOGI(TAG, "Syncing system time via SNTP...");
-    esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    esp_netif_sntp_init(&config);
+    
+    const char *servers[] = SNTP_SERVERS;
+    for (size_t s = 0; s < sizeof(servers)/sizeof(servers[0]; s++) {
+        ESP_LOGI(TAG, "Trying NTP server %d/%d: %s", s + 1, 
+                 (int)(sizeof(servers)/sizeof(servers[0]), servers[s]);
+        
+        esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(servers[s]);
+        esp_netif_sntp_init(&config);
 
-    for (int i = 0; i < SNTP_SYNC_RETRIES; i++) {
-        esp_err_t err = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(SNTP_SYNC_TIMEOUT_MS));
-        if (err == ESP_OK) {
-            now = time(NULL);
-            ESP_LOGI(TAG, "Time synced: %s", ctime(&now));
-            esp_netif_sntp_deinit();
-            return;
+        for (int i = 0; i < SNTP_SYNC_RETRIES; i++) {
+            esp_err_t err = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(SNTP_SYNC_TIMEOUT_MS));
+            if (err == ESP_OK) {
+                now = time(NULL);
+                ESP_LOGI(TAG, "Time synced from %s: %s", servers[s], ctime(&now));
+                esp_netif_sntp_deinit();
+                return;
+            }
+            ESP_LOGW(TAG, "  %s attempt %d/%d failed", servers[s], i + 1, SNTP_SYNC_RETRIES);
         }
-        ESP_LOGW(TAG, "SNTP sync attempt %d/%d failed, retrying", i + 1, SNTP_SYNC_RETRIES);
+        esp_netif_sntp_deinit();
     }
-    ESP_LOGW(TAG, "SNTP sync failed after %d attempts - HTTPS requests will likely fail "
-                  "cert validation", SNTP_SYNC_RETRIES);
-    esp_netif_sntp_deinit();
+    
+    /* All NTP servers failed - set hardcoded time as last resort */
+    ESP_LOGW(TAG, "All NTP servers failed, using hardcoded time (Dec 2024)");
+    struct tm t = {
+        .tm_year = 124,  /* 2024 - 1900 */
+        .tm_mon = 11,    /* December (0-indexed) */
+        .tm_mday = 31,
+        .tm_hour = 12,
+        .tm_min = 0,
+        .tm_sec = 0,
+    };
+    time_t hardcoded = mktime(&t);
+    settimeofday(&(timeval){.tv_sec = hardcoded, .tv_usec = 0}, NULL);
+    ESP_LOGW(TAG, "HTTPS/TLS may still fail cert validation with hardcoded time");
 }
 
 static void start_tunnel(void) {
