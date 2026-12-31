@@ -23,10 +23,31 @@
 
 body {
   font-family: 'LXGW WenKai', system-ui, sans-serif;
-  background: linear-gradient(135deg, var(--navy) 0%, #0f1a2e 100%);
+  background: linear-gradient(135deg, var(--navy) 0%, #0f1a2e 50%, #0a1628 100%);
   color: var(--white);
   min-height: 100vh;
   padding: 20px;
+  position: relative;
+  overflow-x: hidden;
+}
+
+/* 背景动态粒子效果 */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-image: 
+    radial-gradient(circle at 20% 30%, rgba(0, 212, 255, 0.1) 0%, transparent 50%),
+    radial-gradient(circle at 80% 70%, rgba(139, 195, 74, 0.08) 0%, transparent 50%),
+    radial-gradient(circle at 50% 50%, rgba(192, 200, 212, 0.05) 0%, transparent 70%);
+  pointer-events: none;
+  animation: bgPulse 8s ease-in-out infinite;
+  z-index: 0;
+}
+
+@keyframes bgPulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
 }
 
 .container {
@@ -61,12 +82,46 @@ body {
   position: absolute;
   width: 40px;
   height: 60px;
-  background: var(--silver);
+  background: linear-gradient(135deg, var(--silver), #a0a8b4);
   border-radius: 50% 50% 0 0;
-  opacity: 0.3;
+  opacity: 0.4;
+  box-shadow: 0 4px 12px rgba(192, 200, 212, 0.3);
 }
-.ear.left { left: 10%; top: 20px; transform: rotate(-15deg); }
-.ear.right { right: 10%; top: 20px; transform: rotate(15deg); }
+.ear.left { 
+  left: 8%; 
+  top: 30px; 
+  transform: rotate(-20deg);
+  animation: earWiggleLeft 3s ease-in-out infinite;
+}
+.ear.right { 
+  right: 8%; 
+  top: 30px; 
+  transform: rotate(20deg);
+  animation: earWiggleRight 3s ease-in-out infinite;
+}
+
+@keyframes earWiggleLeft {
+  0%, 100% { transform: rotate(-20deg) translateY(0); }
+  50% { transform: rotate(-25deg) translateY(-5px); }
+}
+
+@keyframes earWiggleRight {
+  0%, 100% { transform: rotate(20deg) translateY(0); }
+  50% { transform: rotate(25deg) translateY(-5px); }
+}
+
+/* 耳内白色绒毛 */
+.ear::after {
+  content: '';
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 25px;
+  height: 35px;
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: 50% 50% 0 0;
+}
 
 /* 卡片网格 */
 .grid {
@@ -100,12 +155,20 @@ body {
 }
 
 .card:hover {
-  transform: translateY(-4px);
+  transform: translateY(-6px) scale(1.02);
   border-color: var(--cyan);
-  box-shadow: 0 12px 40px -8px var(--cyan-glow);
+  box-shadow: 0 16px 48px -8px var(--cyan-glow), 0 0 30px rgba(0, 212, 255, 0.2);
 }
 
-.card:hover::before { opacity: 1; }
+.card:hover::before { 
+  opacity: 1;
+  animation: cardGlow 2s ease-in-out infinite;
+}
+
+@keyframes cardGlow {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
 
 .card-title {
   font-size: 0.85rem;
@@ -139,36 +202,62 @@ body {
   margin-top: 8px;
 }
 
-/* Halo 光环装饰 */
+/* Halo 光环装饰（砂狼白子的枪用瞄准镜光环） */
 .halo {
   display: inline-block;
-  width: 60px;
-  height: 60px;
-  border: 3px solid var(--cyan);
+  width: 80px;
+  height: 80px;
+  border: 4px solid var(--cyan);
   border-radius: 50%;
   position: relative;
-  margin: 20px auto;
-  opacity: 0.4;
+  margin: 30px auto;
+  opacity: 0.5;
+  animation: haloRotate 20s linear infinite;
+  box-shadow: 0 0 20px var(--cyan-glow), inset 0 0 20px var(--cyan-glow);
 }
 
 .halo::before,
 .halo::after {
   content: '';
   position: absolute;
-  border: 2px solid var(--cyan);
-  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
 }
 
 .halo::before {
-  width: 8px; height: 8px;
-  top: -4px; left: 50%;
+  width: 10px; 
+  height: 10px;
+  top: -5px; 
+  left: 50%;
   transform: translateX(-50%);
+  border-radius: 50%;
 }
 
 .halo::after {
-  width: 8px; height: 8px;
-  bottom: -4px; left: 50%;
+  width: 10px; 
+  height: 10px;
+  bottom: -5px; 
+  left: 50%;
   transform: translateX(-50%);
+  border-radius: 50%;
+}
+
+/* 光环内部蓝色圆圈 */
+.halo-inner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--cyan);
+  border-radius: 50%;
+  opacity: 0.7;
+}
+
+@keyframes haloRotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 /* 底部信息 */
@@ -177,20 +266,69 @@ body {
   padding: 40px 20px;
   color: var(--silver);
   font-size: 0.85rem;
-  border-top: 1px solid rgba(0, 212, 255, 0.1);
+  border-top: 1px solid rgba(0, 212, 255, 0.15);
   margin-top: 40px;
+  position: relative;
+}
+
+.footer::before {
+  content: '🐺';
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--navy);
+  padding: 0 15px;
+  font-size: 1.2rem;
+  opacity: 0.6;
 }
 
 .footer a {
   color: var(--cyan);
   text-decoration: none;
+  transition: all 0.3s;
+}
+
+.footer a:hover {
+  color: var(--lime);
+  text-shadow: 0 0 8px var(--cyan-glow);
+}
+
+/* 围巾装饰（白子的天蓝色围巾） */
+.scarf {
+  width: 120px;
+  height: 8px;
+  background: linear-gradient(90deg, transparent, var(--cyan), var(--lime), var(--cyan), transparent);
+  margin: 20px auto;
+  border-radius: 4px;
+  opacity: 0.6;
+  box-shadow: 0 2px 8px var(--cyan-glow);
+  animation: scarfWave 4s ease-in-out infinite;
+}
+
+@keyframes scarfWave {
+  0%, 100% { transform: scaleX(1); opacity: 0.6; }
+  50% { transform: scaleX(1.1); opacity: 0.8; }
 }
 
 /* 响应式 */
 @media (max-width: 768px) {
   .title { font-size: 1.8rem; }
-  .grid { grid-template-columns: 1fr; }
+  .subtitle { font-size: 0.85rem; }
+  .grid { grid-template-columns: 1fr; gap: 16px; }
   .ear { display: none; }
+  .halo { width: 60px; height: 60px; margin: 20px auto; }
+  .halo-inner { width: 22px; height: 22px; }
+  .card { padding: 18px; }
+  .card-value { font-size: 1.6rem; }
+  .scarf { width: 80px; height: 6px; }
+}
+
+@media (max-width: 480px) {
+  body { padding: 12px; }
+  .header { padding: 30px 15px; }
+  .title { font-size: 1.5rem; }
+  .grid { gap: 12px; }
 }
 </style>
 </head>
@@ -202,7 +340,9 @@ body {
     <div class="ear right"></div>
     <h1 class="title">砂狼白子控制台</h1>
     <p class="subtitle">ESP32-S3 · Abydos High School · Blue Archive</p>
-    <div class="halo"></div>
+    <div class="halo">
+      <div class="halo-inner"></div>
+    </div>
   </div>
 
   <!-- 状态卡片网格 -->
@@ -240,9 +380,11 @@ body {
   </div>
 
   <!-- 底部 -->
+  <div class="scarf"></div>
   <div class="footer">
     <p>Powered by ESP-IDF · 砂狼シロコ (Sunaookami Shiroko)</p>
-    <p style="margin-top:8px; font-size:0.75rem;">「アービdos・アビdos・アビdos！」</p>
+    <p style="margin-top:8px; font-size:0.75rem; opacity:0.8;">「アービdos・アビdos・アビdos！」</p>
+    <p style="margin-top:12px; font-size:0.7rem; color:var(--cyan);">Abydos Countermeasures Committee · 1st Year Student</p>
   </div>
 </div>
 </body>
