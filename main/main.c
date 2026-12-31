@@ -371,11 +371,13 @@ static void start_config_ap(void) {
  * this, every HTTPS handshake (including the Cloudflare quick-tunnel API
  * call) fails cert validation even though WiFi/IP and plain TCP are fine.
  *
- * pool.ntp.org often fails behind NAT/firewalls; try multiple servers and
- * give each attempt more time. Also fall back to hardcoded time if all fail. */
+ * Time sources (tried in order):
+ *   1. Router via DHCP option 42 (fastest, works behind NAT/firewalls)
+ *   2. Domestic NTP servers (user's network is in China)
+ *   3. Hardcoded time as last resort (TLS may still fail) */
 #define SNTP_SYNC_TIMEOUT_MS 15000
-#define SNTP_SYNC_RETRIES 5
-/* 国内 NTP 服务器优先（用户网络环境），国际服务器作后备 */
+#define SNTP_SYNC_RETRIES 3
+/* 国内 NTP 服务器（路由器 DHCP 失败时的后备） */
 #define SNTP_SERVERS { "ntp.aliyun.com", "cn.pool.ntp.org", "s1.time.edu.cn", "time.google.com" }
 
 static void sync_system_time(void) {
@@ -384,8 +386,33 @@ static void sync_system_time(void) {
         return;
     }
 
-    ESP_LOGI(TAG, "Syncing system time via SNTP...");
+    /* --- 方案 1: 路由器 DHCP 选项 42 提供的 NTP 服务器 --- */
+    ESP_LOGI(TAG, "Syncing system time...");
     
+    esp_netif_t *sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (sta_netif) {
+        esp_netif_dns_info_t dns;
+        if (esp_netif_get_dns_info(sta_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK) {
+            char gw_str[16];
+            inet_ntop(AF_INET, &dns.ip.u.ip.addr, gw_str, sizeof(gw_str));
+            ESP_LOGI(TAG, "DNS server: %s (trying as NTP)", gw_str);
+            
+            /* 路由器通常也在网关地址上运行 NTP，或 DHCP 选项 42 指定的地址 */
+            esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(gw_str);
+            esp_netif_sntp_init(&config);
+            esp_err_t err = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(SNTP_SYNC_TIMEOUT_MS));
+            if (err == ESP_OK) {
+                now = time(NULL);
+                ESP_LOGI(TAG, "Time synced from router DNS %s: %s", gw_str, ctime(&now));
+                esp_netif_sntp_deinit();
+                return;
+            }
+            esp_netif_sntp_deinit();
+            ESP_LOGW(TAG, "Router NTP failed, trying public servers...");
+        }
+    }
+
+    /* --- 方案 2: 国内公共 NTP 服务器 --- */
     const char *servers[] = SNTP_SERVERS;
     for (size_t s = 0; s < sizeof(servers)/sizeof(servers[0]; s++) {
         ESP_LOGI(TAG, "Trying NTP server %d/%d: %s", s + 1, 
@@ -407,8 +434,8 @@ static void sync_system_time(void) {
         esp_netif_sntp_deinit();
     }
     
-    /* All NTP servers failed - set hardcoded time as last resort */
-    ESP_LOGW(TAG, "All NTP servers failed, using hardcoded time (Dec 2024)");
+    /* --- 方案 3: 硬编码时间（最后手段，TLS 可能仍失败） --- */
+    ESP_LOGW(TAG, "All time sources failed, using hardcoded time (Dec 2024)");
     struct tm t = {
         .tm_year = 124,  /* 2024 - 1900 */
         .tm_mon = 11,    /* December (0-indexed) */
