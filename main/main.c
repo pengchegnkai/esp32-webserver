@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <time.h>
 #include <inttypes.h>
+#include <arpa/inet.h>
 #include "esp_wifi.h"
 #include "esp_event.h"
 #include "esp_log.h"
@@ -392,11 +393,12 @@ static void sync_system_time(void) {
     esp_netif_t *sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
     if (sta_netif) {
         esp_netif_dns_info_t dns;
-        if (esp_netif_get_dns_info(sta_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK) {
+        if (esp_netif_get_dns_info(sta_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK
+            && dns.ip.type == ESP_IPADDR_TYPE_V4) {
             char gw_str[16];
-            inet_ntop(AF_INET, &dns.ip.u.ip.addr, gw_str, sizeof(gw_str));
+            inet_ntop(AF_INET, &dns.ip.u_addr.ip4.addr, gw_str, sizeof(gw_str));
             ESP_LOGI(TAG, "DNS server: %s (trying as NTP)", gw_str);
-            
+
             /* 路由器通常也在网关地址上运行 NTP，或 DHCP 选项 42 指定的地址 */
             esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(gw_str);
             esp_netif_sntp_init(&config);
@@ -414,9 +416,9 @@ static void sync_system_time(void) {
 
     /* --- 方案 2: 国内公共 NTP 服务器 --- */
     const char *servers[] = SNTP_SERVERS;
-    for (size_t s = 0; s < sizeof(servers)/sizeof(servers[0]; s++) {
-        ESP_LOGI(TAG, "Trying NTP server %d/%d: %s", s + 1, 
-                 (int)(sizeof(servers)/sizeof(servers[0]), servers[s]);
+    const int n_servers = sizeof(servers) / sizeof(servers[0]);
+    for (int s = 0; s < n_servers; s++) {
+        ESP_LOGI(TAG, "Trying NTP server %d/%d: %s", s + 1, n_servers, servers[s]);
         
         esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(servers[s]);
         esp_netif_sntp_init(&config);
@@ -445,7 +447,8 @@ static void sync_system_time(void) {
         .tm_sec = 0,
     };
     time_t hardcoded = mktime(&t);
-    settimeofday(&(timeval){.tv_sec = hardcoded, .tv_usec = 0}, NULL);
+    struct timeval tv = {.tv_sec = hardcoded, .tv_usec = 0};
+    settimeofday(&tv, NULL);
     ESP_LOGW(TAG, "HTTPS/TLS may still fail cert validation with hardcoded time");
 }
 
