@@ -3,101 +3,458 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ESP32 白子控制台</title>
-<link href="https://cdnjs.cloudflare.com/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-regular.css" rel="stylesheet">
+<title>ESP32 白子控制台 · OpenList 风格</title>
 <style>
-/* 砂狼白子主题配色 */
+/* OpenList Hope UI 主题 → 砂狼白子配色 */
 :root {
-  --cyan: #00d4ff;
-  --cyan-glow: rgba(0, 212, 255, 0.3);
-  --navy: #0a1628;
-  --navy-light: #1a2332;
+  /* 白子主题色（替换 Hope UI 的 info 蓝 #2e73fc） */
+  --main-color: #00d4ff;
+  --main-color-alpha-15: rgba(0, 212, 255, 0.15);
+  --main-color-alpha-20: rgba(0, 212, 255, 0.2);
+  --main-color-alpha-10: rgba(0, 212, 255, 0.1);
+  
+  /* 背景色（Hope UI lightTheme.background） */
+  --bg: #f7f8fa;
+  --bg-dark: #0a1628;
+  --bg-card: #ffffff;
+  --bg-card-dark: #1a2332;
+  
+  /* 文字色 */
+  --text: #1a1f2e;
+  --text-muted: #6b7280;
+  --text-dark: #e8ebf0;
+  --text-muted-dark: #6b7888;
+  
+  /* 边框和阴影 */
+  --border: #e5e7eb;
+  --border-dark: #2d3a4d;
+  --shadow: 0 4px 16px -4px rgba(0,0,0,0.1);
+  --shadow-dark: 0 8px 32px -8px rgba(0,0,0,0.6);
+  
+  /* 圆角（Hope UI $lg = 0.5rem） */
+  --radius-lg: 0.5rem;
+  --radius-md: 0.375rem;
+  
+  /* 狼耳装饰色 */
   --silver: #c0c8d4;
-  --white: #e8ebf0;
   --lime: #8bc34a;
-  --shadow: 0 8px 32px -8px rgba(0,0,0,0.6);
-  --radius: 12px;
+}
+
+/* 深色模式（系统偏好） */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--bg-dark);
+    --bg-card: var(--bg-card-dark);
+    --text: var(--text-dark);
+    --text-muted: var(--text-muted-dark);
+    --border: var(--border-dark);
+    --shadow: var(--shadow-dark);
+  }
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+html {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+}
+
 body {
-  font-family: 'LXGW WenKai', system-ui, sans-serif;
-  background: linear-gradient(135deg, var(--navy) 0%, #0f1a2e 50%, #0a1628 100%);
-  color: var(--white);
+  background: var(--bg);
+  color: var(--text);
   min-height: 100vh;
-  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+/* === Header（OpenList 真实结构）=== */
+.header {
+  width: 100%;
+  background: var(--bg);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  border-bottom: 1px solid var(--border);
+}
+
+.header-content {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem calc(2% + 0.5rem);
+  height: 60px;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 44px;
+}
+
+.logo {
+  height: 100%;
+  width: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--main-color);
+}
+
+.logo-icon {
+  width: 32px;
+  height: 32px;
+  background: linear-gradient(135deg, var(--main-color), var(--lime));
+  border-radius: var(--radius-lg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* 搜索框（Hope UI filled input 风格） */
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--main-color-alpha-15);
+  border: 2px solid transparent;
+  border-radius: var(--radius-md);
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+  color: var(--main-color);
+  transition: all 0.2s;
+  width: 8rem;
+  justify-content: space-between;
+}
+
+.search-box:hover {
+  background: var(--main-color-alpha-20);
+}
+
+.search-box kbd {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 0.75rem;
+  font-family: inherit;
+}
+
+/* 布局切换按钮（IconButton subtle 风格） */
+.icon-button {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-lg);
+  background: var(--main-color-alpha-15);
+  border: none;
+  color: var(--main-color);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  font-size: 1.1rem;
+}
+
+.icon-button:hover {
+  background: var(--main-color-alpha-20);
+}
+
+.icon-button:active {
+  transform: scale(0.95);
+}
+
+/* === Container（OpenList 真实结构）=== */
+.container {
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 2%;
+  min-height: 80vh;
+}
+
+/* === Nav 面包屑（OpenList 真实结构）=== */
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  background: var(--bg);
+  padding: 0.5rem 0;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.nav-link {
+  color: var(--text);
+  text-decoration: none;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-lg);
+  transition: all 0.2s;
+  cursor: pointer;
+  word-break: break-all;
+}
+
+.nav-link:hover {
+  background: var(--main-color-alpha-10);
+}
+
+.nav-link:active {
+  transform: scale(0.95);
+}
+
+.nav-link.current {
+  color: var(--main-color);
+  font-weight: 600;
+}
+
+.nav-separator {
+  color: var(--text-muted);
+  user-select: none;
+}
+
+/* === Obj 文件列表（OpenList 真实结构：grid/list 切换）=== */
+.obj-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 1rem;
+  width: 100%;
+}
+
+.obj-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1rem;
+  box-shadow: var(--shadow);
+  transition: all 0.2s;
+  cursor: pointer;
   position: relative;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
-/* 背景动态粒子效果 */
-body::before {
+.obj-card::before {
   content: '';
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background-image: 
-    radial-gradient(circle at 20% 30%, rgba(0, 212, 255, 0.1) 0%, transparent 50%),
-    radial-gradient(circle at 80% 70%, rgba(139, 195, 74, 0.08) 0%, transparent 50%),
-    radial-gradient(circle at 50% 50%, rgba(192, 200, 212, 0.05) 0%, transparent 70%);
-  pointer-events: none;
-  animation: bgPulse 8s ease-in-out infinite;
-  z-index: 0;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--main-color), transparent);
+  opacity: 0;
+  transition: opacity 0.3s;
 }
 
-@keyframes bgPulse {
+.obj-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 32px -8px var(--main-color-alpha-20);
+  border-color: var(--main-color);
+}
+
+.obj-card:hover::before {
+  opacity: 1;
+}
+
+.obj-card:active {
+  transform: scale(0.98);
+}
+
+.obj-icon {
+  width: 48px;
+  height: 48px;
+  background: var(--main-color-alpha-15);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  margin-bottom: 0.75rem;
+  color: var(--main-color);
+}
+
+.obj-title {
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-bottom: 0.5rem;
+  color: var(--text);
+  word-break: break-all;
+}
+
+.obj-meta {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* === 状态卡片（ESP32 数据展示）=== */
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+  width: 100%;
+}
+
+.status-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  box-shadow: var(--shadow);
+  transition: all 0.3s;
+  position: relative;
+  overflow: hidden;
+}
+
+.status-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--main-color), transparent);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.status-card:hover {
+  transform: translateY(-6px) scale(1.02);
+  box-shadow: 0 16px 48px -8px var(--main-color-alpha-20);
+  border-color: var(--main-color);
+}
+
+.status-card:hover::before {
+  opacity: 1;
+  animation: cardGlow 2s ease-in-out infinite;
+}
+
+@keyframes cardGlow {
   0%, 100% { opacity: 0.6; }
   50% { opacity: 1; }
 }
 
-.container {
-  max-width: 1200px;
-  margin: 0 auto;
+.status-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 0.75rem;
 }
 
-/* 顶部标题栏 */
-.header {
-  text-align: center;
-  padding: 40px 20px;
-  position: relative;
-}
-
-.title {
-  font-size: 2.5rem;
+.status-value {
+  font-size: 2rem;
   font-weight: 700;
-  background: linear-gradient(135deg, var(--cyan), var(--lime));
+  background: linear-gradient(135deg, var(--main-color), var(--lime));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
-  margin-bottom: 10px;
+  line-height: 1.2;
 }
 
-.subtitle {
-  color: var(--silver);
+.status-unit {
   font-size: 1rem;
+  color: var(--text-muted);
+  margin-left: 0.5rem;
+  font-weight: 500;
 }
 
-/* 狼耳装饰 */
-.ear {
+.status-desc {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-top: 0.5rem;
+}
+
+/* === Footer === */
+.footer {
+  width: 100%;
+  text-align: center;
+  padding: 2rem 1rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  border-top: 1px solid var(--border);
+  margin-top: 2rem;
+  position: relative;
+}
+
+.footer::before {
+  content: '🐺';
   position: absolute;
+  top: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--bg);
+  padding: 0 1rem;
+  font-size: 1.2rem;
+  opacity: 0.6;
+}
+
+.footer a {
+  color: var(--main-color);
+  text-decoration: none;
+  transition: all 0.3s;
+}
+
+.footer a:hover {
+  color: var(--lime);
+  text-shadow: 0 0 8px var(--main-color-alpha-20);
+}
+
+/* === 狼耳装饰（白子主题）=== */
+.ear-decoration {
+  position: fixed;
   width: 40px;
   height: 60px;
   background: linear-gradient(135deg, var(--silver), #a0a8b4);
   border-radius: 50% 50% 0 0;
-  opacity: 0.4;
+  opacity: 0.3;
   box-shadow: 0 4px 12px rgba(192, 200, 212, 0.3);
+  pointer-events: none;
+  z-index: 1000;
 }
-.ear.left { 
-  left: 8%; 
-  top: 30px; 
+
+.ear-decoration.left {
+  left: 5%;
+  top: 80px;
   transform: rotate(-20deg);
   animation: earWiggleLeft 3s ease-in-out infinite;
 }
-.ear.right { 
-  right: 8%; 
-  top: 30px; 
+
+.ear-decoration.right {
+  right: 5%;
+  top: 80px;
   transform: rotate(20deg);
   animation: earWiggleRight 3s ease-in-out infinite;
+}
+
+.ear-decoration::after {
+  content: '';
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 25px;
+  height: 35px;
+  background: rgba(255, 255, 255, 0.6);
+  border-radius: 50% 50% 0 0;
 }
 
 @keyframes earWiggleLeft {
@@ -110,282 +467,128 @@ body::before {
   50% { transform: rotate(25deg) translateY(-5px); }
 }
 
-/* 耳内白色绒毛 */
-.ear::after {
-  content: '';
-  position: absolute;
-  bottom: 5px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 25px;
-  height: 35px;
-  background: rgba(255, 255, 255, 0.6);
-  border-radius: 50% 50% 0 0;
-}
-
-/* 卡片网格 */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 20px;
-  padding: 20px 0;
-}
-
-.card {
-  background: var(--navy-light);
-  border: 1px solid rgba(0, 212, 255, 0.2);
-  border-radius: var(--radius);
-  padding: 24px;
-  box-shadow: var(--shadow);
-  transition: all 0.3s ease;
-  position: relative;
-  overflow: hidden;
-}
-
-.card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, var(--cyan), transparent);
-  opacity: 0;
-  transition: opacity 0.3s;
-}
-
-.card:hover {
-  transform: translateY(-6px) scale(1.02);
-  border-color: var(--cyan);
-  box-shadow: 0 16px 48px -8px var(--cyan-glow), 0 0 30px rgba(0, 212, 255, 0.2);
-}
-
-.card:hover::before { 
-  opacity: 1;
-  animation: cardGlow 2s ease-in-out infinite;
-}
-
-@keyframes cardGlow {
-  0%, 100% { opacity: 0.6; }
-  50% { opacity: 1; }
-}
-
-.card-title {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--silver);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  margin-bottom: 12px;
-}
-
-.card-value {
-  font-size: 2rem;
-  font-weight: 700;
-  background: linear-gradient(135deg, var(--cyan), var(--lime));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  line-height: 1.2;
-}
-
-.card-unit {
-  font-size: 1rem;
-  color: var(--silver);
-  margin-left: 8px;
-  font-weight: 500;
-}
-
-.card-desc {
-  font-size: 0.9rem;
-  color: var(--silver);
-  margin-top: 8px;
-}
-
-/* Halo 光环装饰（砂狼白子的枪用瞄准镜光环） */
-.halo {
-  display: inline-block;
-  width: 80px;
-  height: 80px;
-  border: 4px solid var(--cyan);
-  border-radius: 50%;
-  position: relative;
-  margin: 30px auto;
-  opacity: 0.5;
-  animation: haloRotate 20s linear infinite;
-  box-shadow: 0 0 20px var(--cyan-glow), inset 0 0 20px var(--cyan-glow);
-}
-
-.halo::before,
-.halo::after {
-  content: '';
-  position: absolute;
-  background: var(--cyan);
-  box-shadow: 0 0 10px var(--cyan);
-}
-
-.halo::before {
-  width: 10px; 
-  height: 10px;
-  top: -5px; 
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: 50%;
-}
-
-.halo::after {
-  width: 10px; 
-  height: 10px;
-  bottom: -5px; 
-  left: 50%;
-  transform: translateX(-50%);
-  border-radius: 50%;
-}
-
-/* 光环内部蓝色圆圈 */
-.halo-inner {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 30px;
-  height: 30px;
-  border: 2px solid var(--cyan);
-  border-radius: 50%;
-  opacity: 0.7;
-}
-
-@keyframes haloRotate {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-/* 底部信息 */
-.footer {
-  text-align: center;
-  padding: 40px 20px;
-  color: var(--silver);
-  font-size: 0.85rem;
-  border-top: 1px solid rgba(0, 212, 255, 0.15);
-  margin-top: 40px;
-  position: relative;
-}
-
-.footer::before {
-  content: '🐺';
-  position: absolute;
-  top: -15px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--navy);
-  padding: 0 15px;
-  font-size: 1.2rem;
-  opacity: 0.6;
-}
-
-.footer a {
-  color: var(--cyan);
-  text-decoration: none;
-  transition: all 0.3s;
-}
-
-.footer a:hover {
-  color: var(--lime);
-  text-shadow: 0 0 8px var(--cyan-glow);
-}
-
-/* 围巾装饰（白子的天蓝色围巾） */
-.scarf {
-  width: 120px;
-  height: 8px;
-  background: linear-gradient(90deg, transparent, var(--cyan), var(--lime), var(--cyan), transparent);
-  margin: 20px auto;
-  border-radius: 4px;
-  opacity: 0.6;
-  box-shadow: 0 2px 8px var(--cyan-glow);
-  animation: scarfWave 4s ease-in-out infinite;
-}
-
-@keyframes scarfWave {
-  0%, 100% { transform: scaleX(1); opacity: 0.6; }
-  50% { transform: scaleX(1.1); opacity: 0.8; }
-}
-
-/* 响应式 */
+/* === 响应式 === */
 @media (max-width: 768px) {
-  .title { font-size: 1.8rem; }
-  .subtitle { font-size: 0.85rem; }
-  .grid { grid-template-columns: 1fr; gap: 16px; }
-  .ear { display: none; }
-  .halo { width: 60px; height: 60px; margin: 20px auto; }
-  .halo-inner { width: 22px; height: 22px; }
-  .card { padding: 18px; }
-  .card-value { font-size: 1.6rem; }
-  .scarf { width: 80px; height: 6px; }
+  .header-content { padding: 0.75rem 1rem; }
+  .container { padding: 1rem; }
+  .obj-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .status-grid { grid-template-columns: 1fr; }
+  .ear-decoration { display: none; }
+  .search-box { width: auto; }
+  .search-box kbd { display: none; }
 }
 
 @media (max-width: 480px) {
-  body { padding: 12px; }
-  .header { padding: 30px 15px; }
-  .title { font-size: 1.5rem; }
-  .grid { gap: 12px; }
+  .status-value { font-size: 1.5rem; }
+  .obj-card { padding: 0.75rem; }
 }
 </style>
 </head>
 <body>
+<!-- 狼耳装饰 -->
+<div class="ear-decoration left"></div>
+<div class="ear-decoration right"></div>
+
+<!-- Header（OpenList 真实结构） -->
+<header class="header">
+  <div class="header-content">
+    <div class="header-left">
+      <div class="logo">
+        <div class="logo-icon">🐺</div>
+        <span>ESP32 白子控制台</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="search-box">
+        <span>🔍 搜索</span>
+        <div>
+          <kbd>Ctrl</kbd>
+          <kbd>K</kbd>
+        </div>
+      </div>
+      <button class="icon-button" title="切换布局">
+        ⊞
+      </button>
+    </div>
+  </div>
+</header>
+
+<!-- Container（OpenList 真实结构） -->
 <div class="container">
-  <!-- 顶部标题 -->
-  <div class="header">
-    <div class="ear left"></div>
-    <div class="ear right"></div>
-    <h1 class="title">砂狼白子控制台</h1>
-    <p class="subtitle">ESP32-S3 · Abydos High School · Blue Archive</p>
-    <div class="halo">
-      <div class="halo-inner"></div>
+  <!-- Nav 面包屑 -->
+  <nav class="nav">
+    <div class="nav-item">
+      <a class="nav-link current">🏠 首页</a>
+    </div>
+  </nav>
+
+  <!-- 状态卡片网格（ESP32 数据） -->
+  <div class="status-grid">
+    <div class="status-card">
+      <div class="status-title">芯片</div>
+      <div class="status-value">{{server.chip}}</div>
+    </div>
+
+    <div class="status-card">
+      <div class="status-title">IP 地址</div>
+      <div class="status-value">{{server.ip}}</div>
+    </div>
+
+    <div class="status-card">
+      <div class="status-title">空闲内存</div>
+      <div class="status-value">{{server.heap}}<span class="status-unit">bytes</span></div>
+    </div>
+
+    <div class="status-card">
+      <div class="status-title">运行时间</div>
+      <div class="status-value">{{server.uptime}}<span class="status-unit">秒</span></div>
+    </div>
+
+    <div class="status-card">
+      <div class="status-title">请求数</div>
+      <div class="status-value">{{server.requests}}</div>
+    </div>
+
+    <div class="status-card">
+      <div class="status-title">WiFi 信号</div>
+      <div class="status-value">{{server.wifi.ssid}}</div>
+      <div class="status-desc">{{server.wifi.rssi}} dBm</div>
     </div>
   </div>
 
-  <!-- 状态卡片网格 -->
-  <div class="grid">
-    <div class="card">
-      <div class="card-title">芯片</div>
-      <div class="card-value">{{server.chip}}</div>
+  <!-- 文件列表示例（OpenList Obj 风格） -->
+  <div class="obj-grid">
+    <div class="obj-card">
+      <div class="obj-icon">📁</div>
+      <div class="obj-title">系统信息</div>
+      <div class="obj-meta">ESP32-S3 · Abydos High School</div>
     </div>
 
-    <div class="card">
-      <div class="card-title">IP 地址</div>
-      <div class="card-value">{{server.ip}}</div>
+    <div class="obj-card">
+      <div class="obj-icon">📡</div>
+      <div class="obj-title">网络状态</div>
+      <div class="obj-meta">WiFi 已连接 · LAN 模式</div>
     </div>
 
-    <div class="card">
-      <div class="card-title">空闲内存</div>
-      <div class="card-value">{{server.heap}}<span class="card-unit">bytes</span></div>
+    <div class="obj-card">
+      <div class="obj-icon">⚙️</div>
+      <div class="obj-title">系统设置</div>
+      <div class="obj-meta">配置页面 · 192.168.4.1</div>
     </div>
 
-    <div class="card">
-      <div class="card-title">运行时间</div>
-      <div class="card-value">{{server.uptime}}<span class="card-unit">秒</span></div>
+    <div class="obj-card">
+      <div class="obj-icon">🔄</div>
+      <div class="obj-title">固件更新</div>
+      <div class="obj-meta">OTA · 待实现</div>
     </div>
-
-    <div class="card">
-      <div class="card-title">请求数</div>
-      <div class="card-value">{{server.requests}}</div>
-    </div>
-
-    <div class="card">
-      <div class="card-title">WiFi 信号</div>
-      <div class="card-value">{{server.wifi.ssid}}</div>
-      <div class="card-desc">{{server.wifi.rssi}} dBm</div>
-    </div>
-  </div>
-
-  <!-- 底部 -->
-  <div class="scarf"></div>
-  <div class="footer">
-    <p>Powered by ESP-IDF · 砂狼シロコ (Sunaookami Shiroko)</p>
-    <p style="margin-top:8px; font-size:0.75rem; opacity:0.8;">「アービdos・アビdos・アビdos！」</p>
-    <p style="margin-top:12px; font-size:0.7rem; color:var(--cyan);">Abydos Countermeasures Committee · 1st Year Student</p>
   </div>
 </div>
+
+<!-- Footer -->
+<footer class="footer">
+  <p>Powered by ESP-IDF · 砂狼シロコ (Sunaookami Shiroko)</p>
+  <p style="margin-top:0.5rem; font-size:0.75rem; opacity:0.8;">「アービdos・アビdos・アビdos！」</p>
+  <p style="margin-top:0.75rem; font-size:0.7rem; color:var(--main-color);">Abydos Countermeasures Committee · OpenList 风格</p>
+</footer>
 </body>
 </html>
