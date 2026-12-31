@@ -529,13 +529,16 @@ static esp_err_t local_http_start(void) {
         ESP_LOGE(TAG, "Local HTTP server failed to start: %s", esp_err_to_name(err));
         return err;
     }
-    httpd_uri_t status_uri = {
+    /* "/" with wildcard matches every path: /, /xxx, /xxx/yyy...
+       (esp_http_server httpd_uri_match_wildcard: trailing '*' = prefix match) */
+    httpd_uri_t catch_all_uri = {
         .uri = "/",
         .method = HTTP_GET,
         .handler = status_page_handler,
     };
-    httpd_register_uri_handler(server, &status_uri);
-    ESP_LOGI(TAG, "Local status page at http://%s/", s_ip_str);
+    httpd_register_uri_handler(server, &catch_all_uri);
+
+    ESP_LOGI(TAG, "Local status page at http://%s/ (any /xxx path serves same page)", s_ip_str);
     return ESP_OK;
 }
 
