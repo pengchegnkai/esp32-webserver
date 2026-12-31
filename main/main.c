@@ -852,7 +852,7 @@ static esp_err_t ota_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
-/* ---- Static file handler (serves /www/*.jpg, *.css, *.js, etc.) ----
+/* ---- Static file handler (serves /www/ jpg/css/js files) ----
  * Registered as "/static/" wildcard. Maps /static/NAME to /www/NAME,
  * sets Content-Type by extension, streams file in chunks.
  * Falls through to status_page_handler for non-static paths. */
