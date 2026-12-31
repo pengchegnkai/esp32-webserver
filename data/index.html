@@ -49,10 +49,18 @@ html {
   --shadow: 0 4px 16px -4px rgba(0,0,0,0.1);
   --shadow-dark: 0 8px 32px -8px rgba(0,0,0,0.6);
   
-  /* 圆角（Hope UI $lg = 0.5rem, $md = 0.375rem） */
+  /* 圆角（Hope UI $lg = 0.5rem, $md = 0.375rem；xl 取自 yhcres.top 实测 --hope-radii-xl ≈ 12px） */
   --radius-lg: 0.5rem;
   --radius-md: 0.375rem;
   --radius-sm: 0.25rem;
+  --radius-xl: 12px;
+
+  /* 玻璃拟态卡片：取自 yhcres.top 的 rgba(255,255,255,.2~.15) + backdrop-filter blur(10px)
+     （该站浅色用白色半透明、深色用黑色半透明），这里按砂狼白子 cyan 色调调过 */
+  --glass-light: rgba(255, 255, 255, 0.28);
+  --glass-dark: rgba(10, 22, 40, 0.45);
+  --glass-border-light: rgba(255, 255, 255, 0.4);
+  --glass-border-dark: rgba(0, 212, 255, 0.2);
   
   /* 白子装饰色 */
   --silver: #c0c8d4;
@@ -310,11 +318,13 @@ body::before {
 }
 
 .obj-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  background: var(--glass-light);
+  border: 1px solid var(--glass-border-light);
+  border-radius: var(--radius-xl);
   padding: 1rem;
   box-shadow: var(--shadow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   transition: all 0.2s;
   cursor: pointer;
   position: relative;
@@ -322,6 +332,13 @@ body::before {
   display: block;
   text-decoration: none;
   color: inherit;
+}
+
+@media (prefers-color-scheme: dark) {
+  .obj-card {
+    background: var(--glass-dark);
+    border-color: var(--glass-border-dark);
+  }
 }
 
 .obj-card::before {
@@ -385,14 +402,23 @@ body::before {
 }
 
 .status-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  background: var(--glass-light);
+  border: 1px solid var(--glass-border-light);
+  border-radius: var(--radius-xl);
   padding: 1.5rem;
   box-shadow: var(--shadow);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   transition: all 0.3s;
   position: relative;
   overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+  .status-card {
+    background: var(--glass-dark);
+    border-color: var(--glass-border-dark);
+  }
 }
 
 .status-card::before {
