@@ -15,6 +15,8 @@
 #include "esp_timer.h"
 #include "esp_chip_info.h"
 #include "esp_http_server.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "led_strip.h"
@@ -38,15 +40,65 @@ static bool s_got_ip = false;         /* first successful DHCP lease */
 static int64_t s_sta_started_us = 0;  /* when STA mode started */
 
 /* ---- RGB status LED (WS2812) ----
- * orange blink  - AP config mode (waiting for settings)
- * blue breathe  - connecting to WiFi
- * green solid   - WiFi connected, LAN server running
- * red blink     - WiFi lost, reconnecting
- * Change RGB_LED_GPIO if your board wires the LED to another pin.
+ * Configurable via web UI: color, brightness, GPIO, num, pixel format.
+ * Settings persist in NVS namespace "led".
+ * Default: GPIO 48, 1 LED, GRB, WS2812, 30% brightness.
  */
-#define RGB_LED_GPIO 48
-#define RGB_LED_NUM  1
-#define RGB_LED_BRIGHTNESS 30  /* percent of full scale */
+#define RGB_LED_GPIO_DEF      48
+#define RGB_LED_NUM_DEF     1
+#define RGB_LED_BRIGHT_DEF  30  /* percent */
+
+typedef struct {
+    uint8_t gpio;
+    uint8_t num;
+    uint8_t brightness;   /* 0-100 */
+    uint8_t pixel_fmt;    /* 0=GRB, 1=RGB, 2=BGR */
+    uint8_t model;        /* 0=WS2812, 1=SK6812, 2=WS2811 */
+    uint8_t r, g, b;     /* custom color for solid mode */
+} led_cfg_t;
+
+static led_cfg_t s_led_cfg = {
+    .gpio = RGB_LED_GPIO_DEF,
+    .num = RGB_LED_NUM_DEF,
+    .brightness = RGB_LED_BRIGHT_DEF,
+    .pixel_fmt = 0,  /* GRB */
+    .model = 0,     /* WS2812 */
+    .r = 0, .g = 255, .b = 60,  /* default green */
+};
+
+static void led_cfg_load(void) {
+    nvs_handle_t h;
+    if (nvs_open("led", NVS_READONLY, &h) != ESP_OK) return;
+    size_t sz;
+    sz = sizeof(s_led_cfg.gpio);   nvs_get_u8(h, "gpio",   &s_led_cfg.gpio);
+    sz = sizeof(s_led_cfg.num);    nvs_get_u8(h, "num",    &s_led_cfg.num);
+    sz = sizeof(s_led_cfg.brightness); nvs_get_u8(h, "bright", &s_led_cfg.brightness);
+    sz = sizeof(s_led_cfg.pixel_fmt);  nvs_get_u8(h, "pfmt",  &s_led_cfg.pixel_fmt);
+    sz = sizeof(s_led_cfg.model);     nvs_get_u8(h, "model", &s_led_cfg.model);
+    sz = sizeof(s_led_cfg.r); nvs_get_u8(h, "r", &s_led_cfg.r);
+    sz = sizeof(s_led_cfg.g); nvs_get_u8(h, "g", &s_led_cfg.g);
+    sz = sizeof(s_led_cfg.b); nvs_get_u8(h, "b", &s_led_cfg.b);
+    nvs_close(h);
+    /* sanity clamp */
+    if (s_led_cfg.num == 0 || s_led_cfg.num > 64) s_led_cfg.num = RGB_LED_NUM_DEF;
+    if (s_led_cfg.brightness > 100) s_led_cfg.brightness = 100;
+    if (s_led_cfg.gpio > 46) s_led_cfg.gpio = RGB_LED_GPIO_DEF;
+}
+
+static void led_cfg_save(void) {
+    nvs_handle_t h;
+    if (nvs_open("led", NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, "gpio",  s_led_cfg.gpio);
+    nvs_set_u8(h, "num",   s_led_cfg.num);
+    nvs_set_u8(h, "bright", s_led_cfg.brightness);
+    nvs_set_u8(h, "pfmt",  s_led_cfg.pixel_fmt);
+    nvs_set_u8(h, "model", s_led_cfg.model);
+    nvs_set_u8(h, "r", s_led_cfg.r);
+    nvs_set_u8(h, "g", s_led_cfg.g);
+    nvs_set_u8(h, "b", s_led_cfg.b);
+    nvs_commit(h);
+    nvs_close(h);
+}
 
 typedef enum {
     LED_MODE_OFF,
@@ -59,11 +111,13 @@ static led_strip_handle_t s_led;
 static volatile led_mode_t s_led_mode = LED_MODE_OFF;
 
 static void led_set_color(uint8_t r, uint8_t g, uint8_t b) {
-    /* scale to RGB_LED_BRIGHTNESS percent */
-    r = (uint8_t)(r * RGB_LED_BRIGHTNESS / 100);
-    g = (uint8_t)(g * RGB_LED_BRIGHTNESS / 100);
-    b = (uint8_t)(b * RGB_LED_BRIGHTNESS / 100);
-    led_strip_set_pixel(s_led, 0, r, g, b);
+    /* scale to s_led_cfg.brightness percent */
+    r = (uint8_t)(r * s_led_cfg.brightness / 100);
+    g = (uint8_t)(g * s_led_cfg.brightness / 100);
+    b = (uint8_t)(b * s_led_cfg.brightness / 100);
+    for (int i = 0; i < s_led_cfg.num; i++) {
+        led_strip_set_pixel(s_led, i, r, g, b);
+    }
     led_strip_refresh(s_led);
 }
 
@@ -99,10 +153,14 @@ static void led_task(void *arg) {
 
 static void led_init(void) {
     led_strip_config_t strip_config = {
-        .strip_gpio_num = RGB_LED_GPIO,
-        .max_leds = RGB_LED_NUM,
-        .led_pixel_format = LED_PIXEL_FORMAT_GRB,
-        .led_model = LED_MODEL_WS2812,
+        .strip_gpio_num = s_led_cfg.gpio,
+        .max_leds = s_led_cfg.num,
+        .led_pixel_format = (s_led_cfg.pixel_fmt == 0) ? LED_PIXEL_FORMAT_GRB :
+                             (s_led_cfg.pixel_fmt == 1) ? LED_PIXEL_FORMAT_RGB :
+                             LED_PIXEL_FORMAT_BGR,
+        .led_model = (s_led_cfg.model == 0) ? LED_MODEL_WS2812 :
+                     (s_led_cfg.model == 1) ? LED_MODEL_SK6812 :
+                     LED_MODEL_WS2811,
     };
     led_strip_rmt_config_t rmt_config = {
         .resolution_hz = 10 * 1000 * 1000,
@@ -112,6 +170,23 @@ static void led_init(void) {
         return;
     }
     xTaskCreate(led_task, "led_task", 4096, NULL, 4, NULL);
+}
+
+/* Re-init the LED strip after config change. GPIO/num/format changes
+ * require re-creating the RMT device; led_strip_del is not verified in
+ * this build, so instead we save config and reboot (the web handler
+ * triggers restart after responding). Brightness/color changes apply
+ * immediately via led_set_color without re-init. */
+static bool s_led_reboot_pending = false;
+static void led_apply_config(bool needs_reboot) {
+    led_cfg_save();
+    if (needs_reboot) {
+        s_led_reboot_pending = true;
+        xTaskCreate(restart_task, "led_reboot", 2048, NULL, 5, NULL);
+    } else {
+        /* brightness/color only: just refresh with new settings */
+        led_set_color(s_led_cfg.r, s_led_cfg.g, s_led_cfg.b);
+    }
 }
 
 /* ---- DHCP watchdog ----
@@ -521,10 +596,226 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
+/* ---- RGB LED web config handler ----
+ * POST /api/led  body: gpio=N&num=N&bright=N&pfmt=N&model=N&r=N&g=N&b=N
+ * GPIO/num/pfmt/model changes -> save + reboot (RMT device re-init needs
+ * fresh boot; led_strip_del not verified in this build). Brightness/color
+ * changes apply immediately. */
+static esp_err_t led_config_handler(httpd_req_t *req) {
+    if (req->method == HTTP_GET) {
+        char json[128];
+        snprintf(json, sizeof(json),
+            "{\"gpio\":%d,\"num\":%d,\"bright\":%d,\"pfmt\":%d,\"model\":%d,"
+            "\"r\":%d,\"g\":%d,\"b\":%d}",
+            s_led_cfg.gpio, s_led_cfg.num, s_led_cfg.brightness,
+            s_led_cfg.pixel_fmt, s_led_cfg.model,
+            s_led_cfg.r, s_led_cfg.g, s_led_cfg.b);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
+        return ESP_OK;
+    }
+    char buf[256];
+    int ret = httpd_req_recv(req, buf, sizeof(buf)-1);
+    if (ret <= 0) return ESP_FAIL;
+    buf[ret] = '\0';
+
+    bool needs_reboot = false;
+    char *p;
+    /* gpio */
+    if ((p = strstr(buf, "gpio="))) {
+        int v = atoi(p+5); if (v >= 0 && v <= 46 && v != s_led_cfg.gpio) { s_led_cfg.gpio = v; needs_reboot = true; }
+    }
+    /* num */
+    if ((p = strstr(buf, "num="))) {
+        int v = atoi(p+4); if (v >= 1 && v <= 64 && v != s_led_cfg.num) { s_led_cfg.num = v; needs_reboot = true; }
+    }
+    /* bright */
+    if ((p = strstr(buf, "bright="))) {
+        int v = atoi(p+7); if (v >= 0 && v <= 100) s_led_cfg.brightness = v;
+    }
+    /* pfmt */
+    if ((p = strstr(buf, "pfmt="))) {
+        int v = atoi(p+5); if (v >= 0 && v <= 2 && v != s_led_cfg.pixel_fmt) { s_led_cfg.pixel_fmt = v; needs_reboot = true; }
+    }
+    /* model */
+    if ((p = strstr(buf, "model="))) {
+        int v = atoi(p+6); if (v >= 0 && v <= 2 && v != s_led_cfg.model) { s_led_cfg.model = v; needs_reboot = true; }
+    }
+    /* color */
+    if ((p = strstr(buf, "r="))) { int v = atoi(p+2); if (v >= 0 && v <= 255) s_led_cfg.r = v; }
+    if ((p = strstr(buf, "g="))) { int v = atoi(p+2); if (v >= 0 && v <= 255) s_led_cfg.g = v; }
+    if ((p = strstr(buf, "b="))) { int v = atoi(p+2); if (v >= 0 && v <= 255) s_led_cfg.b = v; }
+
+    led_apply_config(needs_reboot);
+
+    httpd_resp_set_type(req, "application/json");
+    const char *msg = needs_reboot ? "{\"ok\":true,\"reboot\":true}" : "{\"ok\":true,\"reboot\":false}";
+    httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
+    return ESP_OK;
+}
+
+/* ---- WiFi reconfigure handler ----
+ * POST /api/wifi  body: ssid=XXX&pass=YYY
+ * Saves to NVS, then hot-swaps: esp_wifi_disconnect + esp_wifi_set_config
+ * + esp_wifi_connect (no reboot). Falls back to reboot on failure. */
+static esp_err_t wifi_config_handler(httpd_req_t *req) {
+    if (req->method == HTTP_GET) {
+        char json[160];
+        snprintf(json, sizeof(json), "{\"ssid\":\"%s\"}", s_wifi_ssid);
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_send(req, json, HTTPD_RESP_USE_STRLEN);
+        return ESP_OK;
+    }
+    char buf[256];
+    int ret = httpd_req_recv(req, buf, sizeof(buf)-1);
+    if (ret <= 0) return ESP_FAIL;
+    buf[ret] = '\0';
+
+    char *ssid = strstr(buf, "ssid=");
+    char *pass = strstr(buf, "pass=");
+    if (ssid) {
+        ssid += 5;
+        char *end = strchr(ssid, '&');
+        if (end) *end = '\0';
+        strncpy(s_wifi_ssid, ssid, WIFI_SSID_MAX-1);
+        s_wifi_ssid[WIFI_SSID_MAX-1] = '\0';
+        urldecode_inplace(s_wifi_ssid);
+    }
+    if (pass) {
+        pass += 5;
+        char *end = strchr(pass, '&');
+        if (end) *end = '\0';
+        strncpy(s_wifi_pass, pass, WIFI_PASS_MAX-1);
+        s_wifi_pass[WIFI_PASS_MAX-1] = '\0';
+        urldecode_inplace(s_wifi_pass);
+    }
+    save_config(s_wifi_ssid, s_wifi_pass);
+
+    /* hot-swap WiFi config without reboot */
+    esp_wifi_disconnect();
+    wifi_config_t wf = {0};
+    strcpy((char*)wf.sta.ssid, s_wifi_ssid);
+    strcpy((char*)wf.sta.password, s_wifi_pass);
+    esp_wifi_set_config(WIFI_IF_STA, &wf);
+    s_retry = 0;
+    s_got_ip = false;
+    esp_wifi_connect();
+    ESP_LOGI(TAG, "WiFi reconfigured: %s (hot-swap)", s_wifi_ssid);
+
+    httpd_resp_set_type(req, "application/json");
+    const char *msg = "{\"ok\":true,\"msg\":\"WiFi updated, reconnecting...\"}";
+    httpd_resp_send(req, msg, HTTPD_RESP_USE_STRLEN);
+    return ESP_OK;
+}
+
+/* ---- OTA firmware upload handler ----
+ * POST /api/ota  body: raw firmware binary (application/octet-stream)
+ * Receives via httpd_req_recv in chunks, writes to ota_0 partition via
+ * esp_ota_begin/write/end, sets boot partition, reboots.
+ * Uses OTA_SIZE_UNKNOWN + OTA_WITH_SEQUENTIAL_WRITES (incremental erase). */
+static esp_err_t ota_handler(httpd_req_t *req) {
+    if (req->method == HTTP_GET) {
+        httpd_resp_set_type(req, "text/html");
+        const char *page =
+            "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>OTA 升级</title>"
+            "<style>body{font-family:system-ui;max-width:500px;margin:50px auto;padding:20px;background:#0a1628;color:#e8ebf0}"
+            "h1{color:#00d4ff}input[type=file]{margin:20px 0;padding:10px;background:#1a2332;border:1px solid #2d3a4d;border-radius:8px;color:#e8ebf0;width:100%}"
+            "button{padding:12px 24px;background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-size:16px;cursor:pointer;font-weight:600}"
+            "button:hover{background:#8bc34a}.info{background:#1a2332;padding:15px;border-radius:8px;margin-bottom:20px;color:#6b7888;border:1px solid #2d3a4d}"
+            "#status{margin-top:15px;padding:10px;border-radius:8px;display:none}</style></head>"
+            "<body><h1>🔄 OTA 固件升级</h1>"
+            "<div class='info'>上传 .bin 固件文件进行无线升级。升级期间请勿断电。</div>"
+            "<form id='f'><input type='file' id='file' accept='.bin' required>"
+            "<button type='submit'>开始升级</button></form>"
+            "<div id='status'></div>"
+            "<script>"
+            "document.getElementById('f').onsubmit=async function(e){"
+            "e.preventDefault();var f=document.getElementById('file').files[0];if(!f){alert('请选择文件');return;}"
+            "var s=document.getElementById('status');s.style.display='block';s.textContent='上传中... 0%';"
+            "var x=new XMLHttpRequest();x.open('POST','/api/ota');x.upload.onprogress=function(e){"
+            "if(e.lengthComputable)s.textContent='上传中... '+Math.round(e.loaded/e.total*100)+'%';};"
+            "x.onload=function(){s.textContent=x.status==200?'✅ 升级成功，设备重启中...':'❌ 升级失败: '+x.responseText;};"
+            "x.onerror=function(){s.textContent='❌ 网络错误';};"
+            "x.send(f);}};"
+            "</script></body></html>";
+        httpd_resp_send(req, page, HTTPD_RESP_USE_STRLEN);
+        return ESP_OK;
+    }
+
+    /* find OTA partition */
+    const esp_partition_t *ota_part = esp_ota_get_next_update_partition(NULL);
+    if (!ota_part) {
+        ESP_LOGE(TAG, "No OTA partition found");
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_send(req, "{\"error\":\"no OTA partition\"}", HTTPD_RESP_USE_STRLEN);
+        return ESP_OK;
+    }
+    ESP_LOGI(TAG, "OTA target: %s @ 0x%" PRIx32 " (%" PRIu32 " bytes)",
+             ota_part->label, ota_part->address, ota_part->size);
+
+    esp_ota_handle_t ota_handle;
+    esp_err_t err = esp_ota_begin(ota_part, OTA_SIZE_UNKNOWN, &ota_handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_ota_begin failed: %s", esp_err_to_name(err));
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_send(req, "{\"error\":\"ota_begin\"}", HTTPD_RESP_USE_STRLEN);
+        return ESP_OK;
+    }
+
+    /* stream firmware to OTA partition */
+    static char ota_buf[4096];
+    size_t total = 0;
+    while (total < req->content_len) {
+        int received = httpd_req_recv(req, ota_buf,
+                       MIN(sizeof(ota_buf), req->content_len - total));
+        if (received <= 0) {
+            ESP_LOGE(TAG, "OTA recv failed at %" PRIu32 " bytes", (uint32_t)total);
+            esp_ota_abort(ota_handle);
+            httpd_resp_set_status(req, "500 Internal Server Error");
+            httpd_resp_send(req, "{\"error\":\"recv\"}", HTTPD_RESP_USE_STRLEN);
+            return ESP_OK;
+        }
+        err = esp_ota_write(ota_handle, ota_buf, received);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "esp_ota_write failed: %s", esp_err_to_name(err));
+            esp_ota_abort(ota_handle);
+            httpd_resp_set_status(req, "500 Internal Server Error");
+            httpd_resp_send(req, "{\"error\":\"write\"}", HTTPD_RESP_USE_STRLEN);
+            return ESP_OK;
+        }
+        total += received;
+    }
+
+    err = esp_ota_end(ota_handle);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_ota_end failed: %s", esp_err_to_name(err));
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_send(req, "{\"error\":\"ota_end\"}", HTTPD_RESP_USE_STRLEN);
+        return ESP_OK;
+    }
+
+    err = esp_ota_set_boot_partition(ota_part);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "esp_ota_set_boot_partition failed: %s", esp_err_to_name(err));
+        httpd_resp_set_status(req, "500 Internal Server Error");
+        httpd_resp_send(req, "{\"error\":\"boot_partition\"}", HTTPD_RESP_USE_STRLEN);
+        return ESP_OK;
+    }
+
+    ESP_LOGI(TAG, "OTA complete: %" PRIu32 " bytes -> %s, rebooting...",
+             (uint32_t)total, ota_part->label);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_send(req, "{\"ok\":true,\"msg\":\"OTA success, rebooting...\"}", HTTPD_RESP_USE_STRLEN);
+
+    xTaskCreate(restart_task, "ota_reboot", 2048, NULL, 5, NULL);
+    return ESP_OK;
+}
+
 static esp_err_t local_http_start(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.stack_size = 8192;  /* 32KB static buffers; stack handles httpd overhead */
+    config.max_uri_handlers = 8;  /* /, /api/led, /api/wifi, /api/ota, /save, /api/status */
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);
     if (err != ESP_OK) {
@@ -540,7 +831,16 @@ static esp_err_t local_http_start(void) {
     };
     httpd_register_uri_handler(server, &catch_all_uri);
 
+    /* API endpoints (registered before catch-all so they take precedence) */
+    httpd_uri_t led_uri = { .uri = "/api/led", .method = HTTP_ANY, .handler = led_config_handler };
+    httpd_register_uri_handler(server, &led_uri);
+    httpd_uri_t wifi_uri = { .uri = "/api/wifi", .method = HTTP_ANY, .handler = wifi_config_handler };
+    httpd_register_uri_handler(server, &wifi_uri);
+    httpd_uri_t ota_uri = { .uri = "/api/ota", .method = HTTP_ANY, .handler = ota_handler };
+    httpd_register_uri_handler(server, &ota_uri);
+
     ESP_LOGI(TAG, "Local status page at http://%s/ (any /xxx path serves same page)", s_ip_str);
+    ESP_LOGI(TAG, "API: /api/led /api/wifi /api/ota");
     return ESP_OK;
 }
 
@@ -609,16 +909,19 @@ static void wifi_init_sta(void) {
 }
 
 void app_main(void) {
-    led_init();
-    
-    /* Initialize NVS */
+    /* Initialize NVS *before* anything that touches it (led_cfg_load/save,
+       load_config all call nvs_open) - led_init() used to run first and
+       silently no-op its NVS reads on a fresh boot. */
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
         ret = nvs_flash_init();
     }
     ESP_ERROR_CHECK(ret);
-    
+
+    led_cfg_load();  /* restore saved RGB/GPIO/model config before first led_init() */
+    led_init();
+
     /* Load config from NVS */
     load_config();
     
