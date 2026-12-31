@@ -17,6 +17,7 @@
 #include "esp_http_server.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "led_strip.h"
@@ -26,6 +27,10 @@
 #define CONFIG_FALLBACK_AFTER_S 600  /* 10 min without IP -> re-enter config mode */
 #define WIFI_SSID_MAX 32
 #define WIFI_PASS_MAX 64
+
+#ifndef MIN
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#endif
 
 static const char *TAG = "main";
 static int s_retry = 0;
@@ -171,6 +176,15 @@ static void led_init(void) {
     }
     xTaskCreate(led_task, "led_task", 4096, NULL, 4, NULL);
 }
+
+/* Forward declaration: restart_task() is defined further down (near the
+ * WiFi config handler) but led_apply_config() below needs to schedule a
+ * reboot too. Without this, GCC treats the call as an implicit
+ * declaration returning int - which newer IDF toolchains (GCC 12+,
+ * -Werror=implicit-function-declaration) reject outright, and which is
+ * undefined behavior anyway since xTaskCreate expects a TaskFunction_t
+ * (void(*)(void*)), not whatever signature got implicitly assumed. */
+static void restart_task(void *arg);
 
 /* Re-init the LED strip after config change. GPIO/num/format changes
  * require re-creating the RMT device; led_strip_del is not verified in
@@ -554,9 +568,25 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "index.html not found on www partition");
         return ESP_OK;
     }
-    /* 32KB buffers fit in DRAM (HTML is ~20KB); 128KB caused BSS overflow */
-    static char tmpl[32768];
-    size_t len = fread(tmpl, 1, sizeof(tmpl) - 1, f);
+
+    /* 128KB buffers in PSRAM (N16R8 has 8MB SPIRAM, see sdkconfig.defaults).
+     * The earlier 32KB DRAM static buffers were sized for a ~20KB page and
+     * are now a hair away from overflow after adding the nav/LED/WiFi/OTA
+     * panels (31.5KB and growing). heap_caps_malloc(..., MALLOC_CAP_SPIRAM)
+     * instead of DRAM `static` buffers: PSRAM is 8MB vs ~400KB of usable
+     * DRAM, so there's no realistic overflow risk here, and freeing after
+     * each request means this handler no longer permanently pins 64KB of
+     * BSS. (The original DRAM overflow mentioned in commit a56ac03 was a
+     * different, much larger 128KB-static-in-DRAM attempt - this is PSRAM
+     * heap allocation, not static DRAM, so that failure mode doesn't apply.) */
+    const size_t BUF_SIZE = 131072;
+    char *tmpl = heap_caps_malloc(BUF_SIZE, MALLOC_CAP_SPIRAM);
+    if (!tmpl) {
+        fclose(f);
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "out of memory (tmpl)");
+        return ESP_OK;
+    }
+    size_t len = fread(tmpl, 1, BUF_SIZE - 1, f);
     tmpl[len] = '\0';
     fclose(f);
 
@@ -587,12 +617,18 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
         (const char *)ap.ssid, rssi_str,
     };
 
-    /* 32KB output buffer fits in DRAM */
-    static char out[32768];
-    render_template(tmpl, out, sizeof(out), tags, values, sizeof(tags) / sizeof(tags[0]));
+    char *out = heap_caps_malloc(BUF_SIZE, MALLOC_CAP_SPIRAM);
+    if (!out) {
+        free(tmpl);
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "out of memory (out)");
+        return ESP_OK;
+    }
+    render_template(tmpl, out, BUF_SIZE, tags, values, sizeof(tags) / sizeof(tags[0]));
+    free(tmpl);
 
     httpd_resp_set_type(req, "text/html");
     httpd_resp_send(req, out, strlen(out));
+    free(out);
     return ESP_OK;
 }
 
@@ -685,9 +721,18 @@ static esp_err_t wifi_config_handler(httpd_req_t *req) {
         pass += 5;
         char *end = strchr(pass, '&');
         if (end) *end = '\0';
-        strncpy(s_wifi_pass, pass, WIFI_PASS_MAX-1);
-        s_wifi_pass[WIFI_PASS_MAX-1] = '\0';
-        urldecode_inplace(s_wifi_pass);
+        /* Empty "pass=" means "keep the existing password" (the web UI's
+           placeholder says exactly that: "不改则留空" / leave blank to keep
+           it). Only overwrite s_wifi_pass when the field actually has a
+           non-empty value - otherwise we'd wipe the saved password to ""
+           in RAM right before esp_wifi_connect() uses it, breaking the
+           connection on any secured network even though the user never
+           asked to change the password. */
+        if (*pass != '\0') {
+            strncpy(s_wifi_pass, pass, WIFI_PASS_MAX-1);
+            s_wifi_pass[WIFI_PASS_MAX-1] = '\0';
+            urldecode_inplace(s_wifi_pass);
+        }
     }
     save_config(s_wifi_ssid, s_wifi_pass);
 
