@@ -375,7 +375,8 @@ static void start_config_ap(void) {
  * give each attempt more time. Also fall back to hardcoded time if all fail. */
 #define SNTP_SYNC_TIMEOUT_MS 15000
 #define SNTP_SYNC_RETRIES 5
-#define SNTP_SERVERS { "time.google.com", "pool.ntp.org", "time.cloudflare.com", "ntp.aliyun.com" }
+/* 国内 NTP 服务器优先（用户网络环境），国际服务器作后备 */
+#define SNTP_SERVERS { "ntp.aliyun.com", "cn.pool.ntp.org", "s1.time.edu.cn", "time.google.com" }
 
 static void sync_system_time(void) {
     time_t now = time(NULL);
