@@ -90,36 +90,34 @@ body {
   position: relative;
 }
 
-/* === 砂狼白子壁纸背景（内联 SVG，不占 flash）=== */
+/* === 砂狼白子 4K 壁纸背景（真实图片 + 暗色遮罩）=== */
 body::before {
   content: '';
   position: fixed;
   top: 0; left: 0; right: 0; bottom: 0;
-  /* 白子主题：深蓝夜空 + cyan 光环 + 银色星光 + 狼耳剪影 */
-  background-image:
-    /* 底层：深蓝渐变夜空 */
-    linear-gradient(180deg, #0a1628 0%, #0f1a2e 40%, #1a2332 100%),
-    /* 中层：cyan 光环辐射（白子的 halo） */
-    radial-gradient(circle at 50% 30%, rgba(0, 212, 255, 0.12) 0%, transparent 35%),
-    radial-gradient(circle at 50% 30%, rgba(0, 212, 255, 0.06) 0%, transparent 55%),
-    /* 点缀：银色星光（白子银发） */
-    radial-gradient(circle at 15% 20%, rgba(192, 200, 212, 0.15) 0%, transparent 3%),
-    radial-gradient(circle at 85% 15%, rgba(192, 200, 212, 0.12) 0%, transparent 2.5%),
-    radial-gradient(circle at 25% 60%, rgba(192, 200, 212, 0.1) 0%, transparent 2%),
-    radial-gradient(circle at 75% 70%, rgba(192, 200, 212, 0.08) 0%, transparent 2.5%),
-    radial-gradient(circle at 40% 80%, rgba(0, 212, 255, 0.06) 0%, transparent 3%),
-    radial-gradient(circle at 60% 25%, rgba(0, 212, 255, 0.08) 0%, transparent 2%),
-    /* 狼耳剪影（左上+右上，白子狼耳） */
-    radial-gradient(ellipse 80px 120px at 8% 12%, rgba(192, 200, 212, 0.06) 0%, transparent 60%),
-    radial-gradient(ellipse 80px 120px at 92% 12%, rgba(192, 200, 212, 0.06) 0%, transparent 60%);
+  /* 砂狼白子 4K 壁纸（狼耳+光环+青色围巾+夜晚场景） */
+  background-image: url('shiroko-4k.jpg');
   background-size: cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* 暗色遮罩：保证文字/卡片在壁纸上可读（深蓝调，呼应白子主题） */
+body::after {
+  content: '';
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: linear-gradient(180deg, rgba(10, 22, 40, 0.72) 0%, rgba(15, 26, 46, 0.62) 50%, rgba(26, 35, 50, 0.70) 100%);
   pointer-events: none;
   z-index: 0;
   animation: bgShimmer 12s ease-in-out infinite;
 }
 
 @keyframes bgShimmer {
-  0%, 100% { opacity: 0.85; }
+  0%, 100% { opacity: 0.9; }
   50% { opacity: 1; }
 }
 
