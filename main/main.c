@@ -479,8 +479,8 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "index.html not found on www partition");
         return ESP_OK;
     }
-    /* 128KB buffers in PSRAM (not DRAM) to avoid BSS overflow */
-    static char tmpl[131072] __attribute__((section(".ext_ram.bss")));
+    /* 32KB buffers fit in DRAM (HTML is ~20KB); 128KB caused BSS overflow */
+    static char tmpl[32768];
     size_t len = fread(tmpl, 1, sizeof(tmpl) - 1, f);
     tmpl[len] = '\0';
     fclose(f);
@@ -512,8 +512,8 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
         (const char *)ap.ssid, rssi_str,
     };
 
-    /* 128KB output buffer in PSRAM (not DRAM) */
-    static char out[131072] __attribute__((section(".ext_ram.bss")));
+    /* 32KB output buffer fits in DRAM */
+    static char out[32768];
     render_template(tmpl, out, sizeof(out), tags, values, sizeof(tags) / sizeof(tags[0]));
 
     httpd_resp_set_type(req, "text/html");
@@ -524,7 +524,7 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
 static esp_err_t local_http_start(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.stack_size = 8192;  /* tmpl/out buffers are static (128KB each); stack only handles httpd overhead */
+    config.stack_size = 8192;  /* 32KB static buffers; stack handles httpd overhead */
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);
     if (err != ESP_OK) {
