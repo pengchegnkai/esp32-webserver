@@ -479,7 +479,7 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "index.html not found on www partition");
         return ESP_OK;
     }
-    char tmpl[4096];
+    static char tmpl[131072];  /* dashboard.html is ~111KB; static avoids stack overflow */
     size_t len = fread(tmpl, 1, sizeof(tmpl) - 1, f);
     tmpl[len] = '\0';
     fclose(f);
@@ -501,17 +501,17 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
     snprintf(requests_str, sizeof(requests_str), "%" PRIu32, s_http_requests);
 
     const char *tags[] = {
-        "server.chip", "server.ip", "server.hostname", "server.edge",
+        "server.chip", "server.ip",
         "server.heap", "server.uptime", "server.requests",
         "server.wifi.ssid", "server.wifi.rssi",
     };
     const char *values[] = {
-        chip_str, s_ip_str, s_ip_str, "LAN",
+        chip_str, s_ip_str,
         heap_str, uptime_str, requests_str,
         (const char *)ap.ssid, rssi_str,
     };
 
-    static char out[4096];
+    static char out[131072];  /* dashboard.html is ~111KB; 128KB buffer with headroom */
     render_template(tmpl, out, sizeof(out), tags, values, sizeof(tags) / sizeof(tags[0]));
 
     httpd_resp_set_type(req, "text/html");
@@ -522,7 +522,7 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
 static esp_err_t local_http_start(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
-    config.stack_size = 8192;  /* status_page_handler buffers a 4KB template on the stack */
+    config.stack_size = 8192;  /* tmpl/out buffers are static (128KB each); stack only handles httpd overhead */
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);
     if (err != ESP_OK) {
