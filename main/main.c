@@ -395,7 +395,7 @@ static void sync_system_time(void) {
         if (esp_netif_get_dns_info(sta_netif, ESP_NETIF_DNS_MAIN, &dns) == ESP_OK
             && dns.ip.type == ESP_IPADDR_TYPE_V4) {
             char gw_str[16];
-            snprintf(gw_str, sizeof(gw_str), IPSTR, ESP_IP4ADDRToStr(dns.ip.u_addr.ip4.addr));
+            snprintf(gw_str, sizeof(gw_str), IPSTR, IP2STR(&dns.ip.u_addr.ip4));
             ESP_LOGI(TAG, "DNS server: %s (trying as NTP)", gw_str);
 
             /* 路由器通常也在网关地址上运行 NTP，或 DHCP 选项 42 指定的地址 */
