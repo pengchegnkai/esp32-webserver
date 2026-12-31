@@ -1,6 +1,6 @@
-# ESP32-S3 N16R8 网页服务器 + Cloudflare Tunnel
+# ESP32-S3 N16R8 网页服务器
 
-基于 ESP-IDF 的 ESP32 网页服务器，原生集成 Cloudflare Tunnel，无需额外的 Linux 主机。
+基于 ESP-IDF 的 ESP32 网页服务器，在局域网提供状态页面。
 
 ## 硬件要求
 
@@ -34,15 +34,6 @@ nano .env  # 或你喜欢的编辑器
 # WiFi 配置
 export WIFI_SSID="你的WiFi名称"
 export WIFI_PASS="你的WiFi密码"
-
-# Cloudflare Tunnel（可选）
-# 留空使用快速隧道（临时URL）
-# 或从 cloudflared 获取持久隧道 token
-export CF_TUNNEL_TOKEN=""
-export CF_HOSTNAME=""
-
-# 生成稳定连接器 ID（可选）
-export CF_CONNECTOR_ID=""
 ```
 
 ### 3. 构建和烧录
@@ -66,72 +57,18 @@ pio device monitor
 
 你会看到：
 - WiFi 连接状态
-- Cloudflare Tunnel 连接状态
-- 分配的公网 URL（快速隧道模式）
+- 分配的局域网 IP 地址
 
-## Cloudflare Tunnel 配置
-
-### 方案 A：快速隧道（无需账号，临时 URL）
-
-直接烧录固件，启动后会自动显示临时 URL：
-```
-https://random-words.trycloudflare.com
-```
-
-优点：零配置  
-缺点：URL 每次重启都会变化
-
-### 方案 B：持久隧道（需要 Cloudflare 账号 + 域名）
-
-1. **安装 cloudflared**（在电脑上）
-```bash
-# Ubuntu/Debian
-wget https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-chmod +x cloudflared-linux-amd64
-sudo mv cloudflared-linux-amd64 /usr/local/bin/cloudflared
-
-# Termux
-pkg install cloudflared
-```
-
-2. **登录 Cloudflare**
-```bash
-cloudflared tunnel login
-```
-
-3. **创建隧道**
-```bash
-cloudflared tunnel create esp32-webserver
-```
-
-4. **配置 DNS**（在 Cloudflare Dashboard）
-   - 添加 CNAME 记录：`esp32.yourdomain.com` -> `<tunnel-id>.cfargotunnel.com`
-
-5. **获取 Tunnel Token**
-```bash
-cloudflared tunnel token esp32-webserver
-```
-
-6. **更新 `.env`**
-```bash
-export CF_TUNNEL_TOKEN="eyJhIjoi..."  # 粘贴完整 token
-export CF_HOSTNAME="esp32.yourdomain.com"
-```
-
-7. **重新烧录**
-```bash
-source .env
+## 功能特性
 pio run -e esp32-s3 -t upload
 pio run -e esp32-s3 -t uploadfs
 ```
 
 ## 功能特性
 
-- ✅ 原生 Cloudflare Tunnel 客户端（无需额外主机）
 - ✅ 状态页面显示芯片信息、内存、运行时间
 - ✅ 模板引擎动态渲染数据
 - ✅ WiFi 自动重连
-- ✅ Tunnel 自动重连
 - ✅ LittleFS 文件系统存储 HTML
 
 ## 自定义 HTML
@@ -194,26 +131,21 @@ ESP32-S3 的 8MB PSRAM 足够使用。如果使用普通 ESP32（520KB SRAM）�
 
 ## 性能指标
 
-- **启动时间**：约 5-10 秒（WiFi + Tunnel）
+- **启动时间**：约 5-10 秒（WiFi 连接）
 - **并发连接**：1-5 个（取决于内存）
-- **响应时间**：<100ms（本地）/ <500ms（通过 Cloudflare）
+- **响应时间**：<100ms（本地局域网）
 
 ## 安全提示
 
-- ⚠️ 快速隧道 URL 是公开的，任何人都可以访问
-- 🔒 生产环境建议使用 Cloudflare Access 认证
 - 🛡️ 不要在不安全的网络上暴露敏感数据
 
 ## 参考链接
 
-- [原项目](https://github.com/melvinvoetberg/esp32-cf-webserver)
-- [esp32-cf 组件](https://github.com/melvinvoetberg/esp32-cf)
-- [Cloudflare Tunnel 文档](https://developers.cloudflare.com/cloudflare-one/connections/connect-apps/)
 - [PlatformIO 文档](https://docs.platformio.org/)
 
 ## 许可证
 
-MIT License（继承自原项目）
+MIT License
 
 ---
 

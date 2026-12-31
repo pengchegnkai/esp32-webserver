@@ -9,7 +9,6 @@ idf_component_register(
         esp_http_server
         esp_timer
         led_strip
-        esp32-cf
     PRIV_REQUIRES
         esp_littlefs
 )

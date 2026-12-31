@@ -74,10 +74,9 @@ docker run --rm -it \
 
 ## 烧录后的操作
 
-1. **查看串口输出**获取 IP 地址和 Cloudflare URL
+1. **查看串口输出**获取 IP 地址
 2. **访问 Web 页面**：
    - 本地：`http://<设备IP>`
-   - 公网：串口输出中的 `https://xxx.trycloudflare.com`
 
 ## 快速烧录脚本（在 Linux 上运行）
 

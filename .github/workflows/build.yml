@@ -25,7 +25,7 @@ jobs:
       - name: Setup ESP-IDF
         run: |
           mkdir -p ~/esp && cd ~/esp
-          # 上游 esp32-cf-webserver 依赖锁里 esp-idf=5.5.0（上游作者验证过的版本）
+          # ESP-IDF v5.5（TLS 1.3 完整支持）
           # TLS 1.3 支持逐步完善：v5.1 完全不支持 → v5.2 部分 → v5.5 完整
           git clone --depth 1 -b v5.5 --recursive https://github.com/espressif/esp-idf.git
           cd esp-idf
@@ -64,7 +64,7 @@ jobs:
             rm -rf managed_components build
             sleep 10
           done
-          test -f build/esp32-cf-webserver.bin || { echo "App binary missing"; exit 1; }
+          test -f build/esp32-webserver.bin || { echo "App binary missing"; exit 1; }
       
       - name: Build LittleFS image
         run: |

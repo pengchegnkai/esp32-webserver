@@ -3,7 +3,7 @@
 
 set -e
 
-echo "🚀 ESP32-S3 N16R8 Web Server + Cloudflare Tunnel"
+echo "🚀 ESP32-S3 N16R8 Web Server"
 echo ""
 
 # 检查 PlatformIO
@@ -68,4 +68,3 @@ echo "   pio device monitor"
 echo ""
 echo "🌐 访问服务："
 echo "   本地: http://<设备IP>"
-echo "   公网: 查看串口输出中的 Cloudflare URL"

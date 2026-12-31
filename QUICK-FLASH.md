@@ -8,7 +8,7 @@
    ```
    https://github.com/pengchegnkai/esp32-webserver/actions/runs/52136137466
    ```
-   下载 `esp32-s3-firmware` artifact，解压获得 `esp32-cf-webserver.bin`
+   下载 `esp32-s3-firmware` artifact，解压获得 `esp32-webserver.bin`
 
 2. **连接设备**
    - 用 USB-C 线连接 ESP32-S3 的 OTG 接口到电脑
@@ -17,7 +17,7 @@
 3. **在线烧录（推荐）**
    - 访问: https://espressif.github.io/esptool-js/
    - 点击 "Connect" 选择串口
-   - 地址 `0x0` 添加文件: `esp32-cf-webserver.bin`
+   - 地址 `0x0` 添加文件: `esp32-webserver.bin`
    - 点击 "Flash" 开始烧录
    - 等待完成（约 30-60 秒）
 
@@ -32,13 +32,13 @@
 pip install esptool
 
 # 2. 下载固件
-wget https://github.com/pengchegnkai/esp32-webserver/releases/download/v1.0/esp32-cf-webserver.bin
+wget https://github.com/pengchegnkai/esp32-webserver/releases/download/v1.0/esp32-webserver.bin
 
 # 3. 查找串口
 ls /dev/ttyUSB* /dev/ttyACM*
 
 # 4. 烧录（替换 /dev/ttyUSB0 为实际串口号）
-esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 write_flash 0x0 esp32-cf-webserver.bin
+esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 write_flash 0x0 esp32-webserver.bin
 
 # 5. 监控输出
 picocom -b 115200 /dev/ttyUSB0
@@ -64,7 +64,7 @@ pip install nrflash
 # 授权 USB 访问
 
 # 烧录
-nrflash write --chip esp32s3 --offset 0x0 esp32-cf-webserver.bin
+nrflash write --chip esp32s3 --offset 0x0 esp32-webserver.bin
 ```
 
 **注意**: Termux 下 USB 访问不稳定，esptool 因 cryptography 依赖无法安装。
@@ -87,15 +87,11 @@ nrflash write --chip esp32s3 --offset 0x0 esp32-cf-webserver.bin
 3. **访问配置页面**
    - 浏览器打开: `http://192.168.4.1`
    - 填写 WiFi 名称和密码
-   - 粘贴 Cloudflare Tunnel Token:
-     ```
-     eyJhIjoiNzY3ZGQ1OGIxYTAyMGUwZDY3Zjk1MTFkNDRkYWE3M2YiLCJ0IjoiNWY2NmQ1MDItNmQyNi00NTQwLWE2ZGEtNzZlODg1NTUxZDUxIiwicyI6Ik5XUXhZekprWW1RdE9HUmtOUzAwTVRCaUxXRXdNVE10TldZeE5EQmtOV1F5WkdOaCJ9
-     ```
    - 点击保存，设备自动重启
 
 4. **验证连接**
    - 设备重启后连接到你的 WiFi
-   - 通过 Cloudflare Tunnel 访问公网 URL
+   - 访问 `http://<设备IP>` 查看状态页
 
 ---
 
@@ -111,7 +107,7 @@ nrflash write --chip esp32s3 --offset 0x0 esp32-cf-webserver.bin
 sudo usermod -a -G dialout $USER
 # 注销重新登录
 # 或临时:
-sudo esptool.py --chip esp32s3 -p /dev/ttyUSB0 write_flash 0x0 esp32-cf-webserver.bin
+sudo esptool.py --chip esp32s3 -p /dev/ttyUSB0 write_flash 0x0 esp32-webserver.bin
 ```
 
 ### 烧录失败或超时
@@ -129,7 +125,7 @@ sudo esptool.py --chip esp32s3 -p /dev/ttyUSB0 write_flash 0x0 esp32-cf-webserve
 esptool.py --chip esp32s3 -p /dev/ttyUSB0 erase_flash
 
 # 重新烧录
-esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 write_flash 0x0 esp32-cf-webserver.bin
+esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 write_flash 0x0 esp32-webserver.bin
 ```
 
 ---
@@ -141,7 +137,7 @@ esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 write_flash 0x0 esp32-cf-web
 esptool.py --chip esp32s3 -p /dev/ttyUSB0 erase_flash
 
 # 烧录固件
-esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 write_flash 0x0 esp32-cf-webserver.bin
+esptool.py --chip esp32s3 -p /dev/ttyUSB0 -b 460800 write_flash 0x0 esp32-webserver.bin
 
 # 监控串口输出
 picocom -b 115200 /dev/ttyUSB0

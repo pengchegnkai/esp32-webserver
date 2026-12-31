@@ -6,7 +6,7 @@ set -e
 
 PORT="${1:-/dev/ttyUSB0}"
 BAUD="${2:-460800}"
-FIRMWARE="esp32-cf-webserver.bin"
+FIRMWARE="esp32-webserver.bin"
 
 echo "🔌 ESP32-S3 USB OTG 烧录脚本"
 echo "========================"
@@ -20,7 +20,7 @@ if [ ! -f "$FIRMWARE" ]; then
     echo "❌ 固件文件不存在: $FIRMWARE"
     echo ""
     echo "下载固件:"
-    echo "  wget https://github.com/pengchegnkai/esp32-webserver/releases/download/v1.0/esp32-cf-webserver.bin"
+    echo "  wget https://github.com/pengchegnkai/esp32-webserver/releases/download/v1.0/esp32-webserver.bin"
     exit 1
 fi
 

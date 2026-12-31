@@ -15,7 +15,6 @@
 #include "esp_timer.h"
 #include "esp_chip_info.h"
 #include "esp_http_server.h"
-#include "esp32_cf.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "led_strip.h"
@@ -30,7 +29,6 @@ static const char *TAG = "main";
 static int s_retry = 0;
 static char s_wifi_ssid[WIFI_SSID_MAX] = "";
 static char s_wifi_pass[WIFI_PASS_MAX] = "";
-static char s_cf_token[512] = "";
 static char s_ip_str[16] = "0.0.0.0";
 static volatile uint32_t s_http_requests = 0;
 static bool s_fs_mounted = false;
@@ -42,8 +40,7 @@ static int64_t s_sta_started_us = 0;  /* when STA mode started */
 /* ---- RGB status LED (WS2812) ----
  * orange blink  - AP config mode (waiting for settings)
  * blue breathe  - connecting to WiFi
- * cyan blink    - WiFi connected, tunnel establishing
- * green solid   - tunnel established
+ * green solid   - WiFi connected, LAN server running
  * red blink     - WiFi lost, reconnecting
  * Change RGB_LED_GPIO if your board wires the LED to another pin.
  */
@@ -55,8 +52,6 @@ typedef enum {
     LED_MODE_OFF,
     LED_MODE_AP_CONFIG,
     LED_MODE_WIFI_CONNECTING,
-    LED_MODE_TUNNEL_CONNECTING,
-    LED_MODE_TUNNEL_CONNECTED,
     LED_MODE_WIFI_ERROR,
 } led_mode_t;
 
@@ -88,19 +83,6 @@ static void led_task(void *arg) {
             led_set_color(0, 0, b);
             break;
         }
-        case LED_MODE_TUNNEL_CONNECTING: /* cyan blink */
-            if (tick % 30 < 15) led_set_color(0, 180, 220);
-            else                led_set_color(0, 0, 0);
-            /* poll tunnel state ~1x per second */
-            if (phase == 0 && tick > 0 && cf_tunnel_is_connected())
-                s_led_mode = LED_MODE_TUNNEL_CONNECTED;
-            break;
-        case LED_MODE_TUNNEL_CONNECTED: /* green solid */
-            led_set_color(0, 255, 60);
-            /* tunnel may drop while WiFi stays up */
-            if (phase == 0 && !cf_tunnel_is_connected())
-                s_led_mode = LED_MODE_TUNNEL_CONNECTING;
-            break;
         case LED_MODE_WIFI_ERROR: /* red fast blink */
             if (tick % 12 < 6) led_set_color(255, 0, 0);
             else               led_set_color(0, 0, 0);
@@ -183,14 +165,13 @@ static void net_watchdog_task(void *arg) {
 }
 
 /* ---- NVS for persistent config ---- */
-static esp_err_t save_config(const char *ssid, const char *pass, const char *token) {
+static esp_err_t save_config(const char *ssid, const char *pass) {
     nvs_handle_t handle;
     esp_err_t err = nvs_open("config", NVS_READWRITE, &handle);
     if (err != ESP_OK) return err;
     
     if (ssid && strlen(ssid) > 0) nvs_set_str(handle, "wifi_ssid", ssid);
     if (pass && strlen(pass) > 0) nvs_set_str(handle, "wifi_pass", pass);
-    if (token && strlen(token) > 0) nvs_set_str(handle, "cf_token", token);
     
     err = nvs_commit(handle);
     nvs_close(handle);
@@ -208,9 +189,6 @@ static esp_err_t load_config(void) {
     size = sizeof(s_wifi_pass);
     nvs_get_str(handle, "wifi_pass", s_wifi_pass, &size);
     
-    size = sizeof(s_cf_token);
-    nvs_get_str(handle, "cf_token", s_cf_token, &size);
-    
     nvs_close(handle);
     return ESP_OK;
 }
@@ -224,11 +202,10 @@ static const char* config_html =
 "button{width:100%;padding:12px;background:#4CAF50;color:white;border:none;border-radius:5px;font-size:16px;cursor:pointer;margin-top:20px}"
 "button:hover{background:#45a049}.info{background:#e3f2fd;padding:15px;border-radius:5px;margin-bottom:20px;color:#1976d2}</style></head>"
 "<body><h1>🔧 ESP32-S3 网络配置</h1>"
-"<div class='info'>配置 WiFi 和 Cloudflare Tunnel 连接信息</div>"
+"<div class='info'>配置 WiFi 连接信息</div>"
 "<form action='/save' method='post'>"
 "<label>WiFi 名称 (SSID)</label><input name='ssid' required placeholder='你的WiFi名称'>"
 "<label>WiFi 密码</label><input name='pass' type='password' placeholder='WiFi密码'>"
-"<label>Cloudflare Tunnel Token</label><input name='token' placeholder='可选，留空使用快速隧道'>"
 "<button type='submit'>保存配置</button>"
 "</form></body></html>";
 
@@ -269,7 +246,6 @@ static esp_err_t config_handler(httpd_req_t *req) {
     /* Simple parsing */
     char *ssid = strstr(buf, "ssid=");
     char *pass = strstr(buf, "pass=");
-    char *token = strstr(buf, "token=");
     
     if (ssid) {
         ssid += 5;
@@ -287,17 +263,9 @@ static esp_err_t config_handler(httpd_req_t *req) {
         s_wifi_pass[WIFI_PASS_MAX-1] = '\0';
         urldecode_inplace(s_wifi_pass);
     }
-    if (token) {
-        token += 6;
-        char *end = strchr(token, '&');
-        if (end) *end = '\0';
-        strncpy(s_cf_token, token, sizeof(s_cf_token)-1);
-        s_cf_token[sizeof(s_cf_token)-1] = '\0';
-        urldecode_inplace(s_cf_token);
-    }
     
     /* Save to NVS */
-    save_config(s_wifi_ssid, s_wifi_pass, s_cf_token);
+    save_config(s_wifi_ssid, s_wifi_pass);
     
     httpd_resp_set_type(req, "text/html");
     const char *msg = "<h1>✅ 配置已保存！</h1><p>设备将在3秒后重启并连接WiFi...</p>";
@@ -368,8 +336,8 @@ static void start_config_ap(void) {
 /* TLS certificate validation checks the server cert's "not before" date
  * against the system clock. The ESP32 has no battery-backed RTC, so every
  * boot starts near the Unix epoch (1970) until something sets it - without
- * this, every HTTPS handshake (including the Cloudflare quick-tunnel API
- * call) fails cert validation even though WiFi/IP and plain TCP are fine.
+ * this, every HTTPS handshake fails cert validation even though WiFi/IP
+ * and plain TCP are fine.
  *
  * Time sources (tried in order):
  *   1. Router via DHCP option 42 (fastest, works behind NAT/firewalls)
@@ -451,26 +419,10 @@ static void sync_system_time(void) {
     ESP_LOGW(TAG, "HTTPS/TLS may still fail cert validation with hardcoded time");
 }
 
-static void start_tunnel(void) {
-    /* mbedtls debug: print the exact handshake step where -0x6C00 occurs
-       in token mode (quick-tunnel mode via esp_http_client works fine). */
-    extern void mbedtls_debug_set_threshold(int threshold);
-    mbedtls_debug_set_threshold(4);
-
-    cf_tunnel_config_t cfg = CF_TUNNEL_CONFIG_DEFAULT();
-    cfg.tunnel_token = (s_cf_token[0] != '\0') ? s_cf_token : NULL;
-    cfg.hostname = NULL;
-    cfg.connector_id = NULL;
-    cfg.on_request = NULL;
-
-    if (cf_tunnel_init(&cfg) != ESP_OK) return;
-    cf_tunnel_start();
-}
-
-/* ---- Local LAN status page (served directly, no tunnel needed) ----
+/* ---- Local LAN status page (served directly) ----
  * Renders data/index.html (uploaded to the "www" LittleFS partition via
  * `pio run -t uploadfs`), substituting its {{server.*}} tags with live
- * values, same template the Cloudflare-side page would use. */
+ * values. */
 static esp_err_t mount_www_fs(void) {
     if (s_fs_mounted) return ESP_OK;
     esp_vfs_littlefs_conf_t fs = {
@@ -554,7 +506,7 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
         "server.wifi.ssid", "server.wifi.rssi",
     };
     const char *values[] = {
-        chip_str, s_ip_str, s_ip_str, "LAN (no tunnel)",
+        chip_str, s_ip_str, s_ip_str, "LAN",
         heap_str, uptime_str, requests_str,
         (const char *)ap.ssid, rssi_str,
     };
@@ -587,22 +539,16 @@ static esp_err_t local_http_start(void) {
     return ESP_OK;
 }
 
-/* Runs start_tunnel() (LittleFS mount + Cloudflare tunnel init) on its own
- * task with a generous stack, instead of inline in the WiFi/IP event
- * callback. That callback executes on the "sys_evt" task, which has a
- * small default stack; a corrupted LittleFS partition's error-recovery
- * path (or the tunnel library's own init work) can use enough stack to
- * overflow it, crashing and rebooting the whole device right after it
- * gets an IP. Doing the heavy work on a dedicated task isolates any such
- * crash from the system event loop and gives it room to actually run. */
-static void tunnel_start_task(void *arg) {
+/* Runs local_http_start() and sync_system_time() on its own task with a
+ * generous stack, instead of inline in the WiFi/IP event callback. That
+ * callback executes on the "sys_evt" task, which has a small default stack;
+ * a corrupted LittleFS partition's error-recovery path can overflow it,
+ * crashing and rebooting the whole device right after it gets an IP. */
+static void lan_start_task(void *arg) {
     (void)arg;
     mount_www_fs();
-    /* Local LAN access doesn't need internet/TLS, so bring it up first -
-       it works even if the SNTP sync or the Cloudflare tunnel below fail. */
     local_http_start();
     sync_system_time();
-    start_tunnel();
     vTaskDelete(NULL);
 }
 
@@ -619,8 +565,8 @@ static void wifi_handler(void *arg, esp_event_base_t base, int32_t id, void *dat
         s_got_ip = true;
         esp_ip4addr_ntoa(&((ip_event_got_ip_t *)data)->ip_info.ip, s_ip_str, sizeof(s_ip_str));
         ESP_LOGI(TAG, "IP: " IPSTR, IP2STR(&((ip_event_got_ip_t *)data)->ip_info.ip));
-        s_led_mode = LED_MODE_TUNNEL_CONNECTING;
-        xTaskCreate(tunnel_start_task, "tunnel_start", 8192, NULL, 5, NULL);
+        s_led_mode = LED_MODE_WIFI_CONNECTING;  /* will become green when LAN server starts */
+        xTaskCreate(lan_start_task, "lan_start", 8192, NULL, 5, NULL);
     }
 }
 
