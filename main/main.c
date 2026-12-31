@@ -160,12 +160,8 @@ static void led_init(void) {
     led_strip_config_t strip_config = {
         .strip_gpio_num = s_led_cfg.gpio,
         .max_leds = s_led_cfg.num,
-        .led_pixel_format = (s_led_cfg.pixel_fmt == 0) ? LED_PIXEL_FORMAT_GRB :
-                             (s_led_cfg.pixel_fmt == 1) ? LED_PIXEL_FORMAT_RGB :
-                             LED_PIXEL_FORMAT_BGR,
-        .led_model = (s_led_cfg.model == 0) ? LED_MODEL_WS2812 :
-                     (s_led_cfg.model == 1) ? LED_MODEL_SK6812 :
-                     LED_MODEL_WS2811,
+        .led_pixel_format = LED_PIXEL_FORMAT_GRB,  /* led_strip 2.5.5 只验证过 GRB */
+        .led_model = LED_MODEL_WS2812,            /* led_strip 2.5.5 只验证过 WS2812 */
     };
     led_strip_rmt_config_t rmt_config = {
         .resolution_hz = 10 * 1000 * 1000,
