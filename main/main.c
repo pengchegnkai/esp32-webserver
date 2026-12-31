@@ -479,7 +479,8 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
         httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "index.html not found on www partition");
         return ESP_OK;
     }
-    static char tmpl[131072];  /* dashboard.html is ~111KB; static avoids stack overflow */
+    /* 128KB buffers in PSRAM (not DRAM) to avoid BSS overflow */
+    static char tmpl[131072] __attribute__((section(".ext_ram.bss")));
     size_t len = fread(tmpl, 1, sizeof(tmpl) - 1, f);
     tmpl[len] = '\0';
     fclose(f);
@@ -511,7 +512,8 @@ static esp_err_t status_page_handler(httpd_req_t *req) {
         (const char *)ap.ssid, rssi_str,
     };
 
-    static char out[131072];  /* dashboard.html is ~111KB; 128KB buffer with headroom */
+    /* 128KB output buffer in PSRAM (not DRAM) */
+    static char out[131072] __attribute__((section(".ext_ram.bss")));
     render_template(tmpl, out, sizeof(out), tags, values, sizeof(tags) / sizeof(tags[0]));
 
     httpd_resp_set_type(req, "text/html");
