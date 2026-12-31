@@ -319,6 +319,9 @@ body::before {
   cursor: pointer;
   position: relative;
   overflow: hidden;
+  display: block;
+  text-decoration: none;
+  color: inherit;
 }
 
 .obj-card::before {
@@ -585,13 +588,19 @@ body::before {
 
   <!-- Container（OpenList Body 结构） -->
   <div class="container">
-    <!-- Nav 面包屑 -->
-    <nav class="nav">
+    <!-- Nav 面包屑（导航） -->
+    <nav class="nav" id="breadcrumb">
       <div class="nav-item">
-        <a class="nav-link current">🏠 首页</a>
+        <a class="nav-link current" href="#home" data-panel="home">🏠 首页</a>
+      </div>
+      <div class="nav-item" id="crumb-extra" style="display:none">
+        <span class="nav-separator">›</span>
+        <a class="nav-link current" id="crumb-current"></a>
       </div>
     </nav>
 
+    <!-- 首页面板 -->
+    <div id="panel-home" class="panel">
     <!-- 状态卡片网格（ESP32 数据） -->
     <div class="status-grid">
       <div class="status-card">
@@ -626,30 +635,93 @@ body::before {
       </div>
     </div>
 
-    <!-- 文件列表（OpenList Obj 风格） -->
+    <!-- 导航入口（OpenList Obj 风格） -->
     <div class="obj-grid">
-      <div class="obj-card">
+      <a class="obj-card" href="#sysinfo" data-panel="sysinfo">
         <div class="obj-icon">📁</div>
         <div class="obj-title">系统信息</div>
         <div class="obj-meta">ESP32-S3 · Abydos High School</div>
-      </div>
+      </a>
 
-      <div class="obj-card">
+      <a class="obj-card" href="#network" data-panel="network">
         <div class="obj-icon">📡</div>
         <div class="obj-title">网络状态</div>
         <div class="obj-meta">WiFi 已连接 · LAN 模式</div>
-      </div>
+      </a>
 
-      <div class="obj-card">
+      <a class="obj-card" href="#settings" data-panel="settings">
         <div class="obj-icon">⚙️</div>
         <div class="obj-title">系统设置</div>
         <div class="obj-meta">配置页面 · 192.168.4.1</div>
-      </div>
+      </a>
 
-      <div class="obj-card">
+      <a class="obj-card" href="#ota" data-panel="ota">
         <div class="obj-icon">🔄</div>
         <div class="obj-title">固件更新</div>
         <div class="obj-meta">OTA · 待实现</div>
+      </a>
+    </div>
+    </div>
+
+    <!-- 系统信息面板 -->
+    <div id="panel-sysinfo" class="panel" style="display:none">
+      <div class="status-grid">
+        <div class="status-card">
+          <div class="status-title">芯片型号</div>
+          <div class="status-value">{{server.chip}}</div>
+        </div>
+        <div class="status-card">
+          <div class="status-title">运行时间</div>
+          <div class="status-value">{{server.uptime}}<span class="status-unit">秒</span></div>
+        </div>
+        <div class="status-card">
+          <div class="status-title">空闲内存</div>
+          <div class="status-value">{{server.heap}}<span class="status-unit">bytes</span></div>
+        </div>
+        <div class="status-card">
+          <div class="status-title">累计请求数</div>
+          <div class="status-value">{{server.requests}}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 网络状态面板 -->
+    <div id="panel-network" class="panel" style="display:none">
+      <div class="status-grid">
+        <div class="status-card">
+          <div class="status-title">IP 地址</div>
+          <div class="status-value">{{server.ip}}</div>
+        </div>
+        <div class="status-card">
+          <div class="status-title">WiFi SSID</div>
+          <div class="status-value">{{server.wifi.ssid}}</div>
+        </div>
+        <div class="status-card">
+          <div class="status-title">信号强度</div>
+          <div class="status-value">{{server.wifi.rssi}}<span class="status-unit">dBm</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 系统设置面板 -->
+    <div id="panel-settings" class="panel" style="display:none">
+      <div class="status-grid">
+        <div class="status-card">
+          <div class="status-title">配置方式</div>
+          <div class="status-value" style="font-size:1rem;">AP 热点配网</div>
+          <div class="status-desc">连接设备自建的 WiFi 热点，访问 192.168.4.1 填写 WiFi 信息并保存。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 固件更新面板 -->
+    <div id="panel-ota" class="panel" style="display:none">
+      <div class="status-grid">
+        <div class="status-card">
+          <div class="status-title">OTA 固件更新</div>
+          <div class="status-value" style="font-size:1rem;">待实现</div>
+          <div class="status-desc">后续版本将支持通过网页上传固件进行无线升级。</div>
+        </div>
       </div>
     </div>
   </div>
@@ -661,5 +733,33 @@ body::before {
     <p style="margin-top:0.75rem; font-size:0.7rem; color:var(--main-color);">Abydos Countermeasures Committee · OpenList 风格</p>
   </footer>
 </div>
+<script>
+(function () {
+  var panels = ['home', 'sysinfo', 'network', 'settings', 'ota'];
+  var titles = {sysinfo: '📁 系统信息', network: '📡 网络状态', settings: '⚙️ 系统设置', ota: '🔄 固件更新'};
+  function showPanel(name) {
+    if (panels.indexOf(name) === -1) name = 'home';
+    panels.forEach(function (p) {
+      var el = document.getElementById('panel-' + p);
+      if (el) el.style.display = (p === name) ? '' : 'none';
+    });
+    var home = document.querySelector('.nav-link[data-panel="home"]');
+    var extra = document.getElementById('crumb-extra');
+    var cur = document.getElementById('crumb-current');
+    if (name === 'home') {
+      home.classList.add('current');
+      extra.style.display = 'none';
+    } else {
+      home.classList.remove('current');
+      extra.style.display = '';
+      cur.textContent = titles[name] || name;
+    }
+  }
+  window.addEventListener('hashchange', function () {
+    showPanel(location.hash.replace('#', ''));
+  });
+  showPanel(location.hash.replace('#', '') || 'home');
+})();
+</script>
 </body>
 </html>
