@@ -246,6 +246,49 @@ body::after {
   transition: 0.2s;
 }
 
+/* === 移动端按钮优化（44px 最小触摸目标）=== */
+.btn-mobile {
+  padding: 12px 16px !important;
+  min-height: 44px !important;
+  width: 100%;
+  font-size: 15px !important;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(0, 212, 255, 0.3);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.btn-mobile:active {
+  transform: scale(0.97);
+  transition: transform 0.1s;
+}
+
+/* 输入框移动端优化 */
+.input-mobile {
+  padding: 12px !important;
+  min-height: 44px !important;
+  font-size: 16px !important;  /* 16px 防止 iOS 自动缩放 */
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* 响应式断点 */
+@media (max-width: 768px) {
+  .status-card {
+    padding: 1rem !important;
+  }
+  
+  form {
+    gap: 12px !important;
+  }
+  
+  /* 防止横屏时内容溢出 */
+  .container {
+    padding: 1rem 4% !important;
+  }
+}
+
 /* === Container（OpenList Body：VStack + 80vh + 2% padding）=== */
 .container {
   width: 100%;
@@ -729,11 +772,11 @@ body::after {
         <div class="status-title">更改 WiFi 连接</div>
         <div class="status-desc" style="margin-bottom:12px;">填写新 WiFi 信息，设备将热切换重连（无需重启）。</div>
         <form id="wifiForm" style="display:flex;flex-direction:column;gap:10px;">
-          <input type="text" id="wifiSsid" placeholder="WiFi 名称 (SSID)" required
-            style="padding:10px;background:#0a1628;border:1px solid #2d3a4d;border-radius:8px;color:#e8ebf0;font-size:14px;">
-          <input type="password" id="wifiPass" placeholder="WiFi 密码"
-            style="padding:10px;background:#0a1628;border:1px solid #2d3a4d;border-radius:8px;color:#e8ebf0;font-size:14px;">
-          <button type="submit" style="padding:10px;background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-size:14px;cursor:pointer;font-weight:600;">保存并重连</button>
+          <input type="text" id="wifiSsid" placeholder="WiFi 名称 (SSID)" required class="input-mobile"
+            style="background:#0a1628;border:1px solid #2d3a4d;border-radius:8px;color:#e8ebf0;">
+          <input type="password" id="wifiPass" placeholder="WiFi 密码" class="input-mobile"
+            style="background:#0a1628;border:1px solid #2d3a4d;border-radius:8px;color:#e8ebf0;">
+          <button type="submit" class="btn-mobile" style="background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-weight:600;">保存并重连</button>
         </form>
         <div id="wifiStatus" style="margin-top:10px;padding:8px;border-radius:6px;display:none;font-size:13px;"></div>
       </div>
@@ -746,14 +789,14 @@ body::after {
         <div class="status-desc" style="margin-bottom:14px;">修改后设备会热切换到新网络（无需重启）。密码留空则只改 SSID。</div>
         <form id="wifiForm" style="display:flex;flex-direction:column;gap:12px;">
           <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:#6b7888;">WiFi 名称 (SSID)
-            <input type="text" id="wifiSsid" required placeholder="{{server.wifi.ssid}}"
-              style="padding:8px;background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
+            <input type="text" id="wifiSsid" required placeholder="{{server.wifi.ssid}}" class="input-mobile"
+              style="background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
           </label>
           <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:#6b7888;">WiFi 密码
-            <input type="password" id="wifiPass" placeholder="不改则留空"
-              style="padding:8px;background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
+            <input type="password" id="wifiPass" placeholder="不改则留空" class="input-mobile"
+              style="background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
           </label>
-          <button type="submit" style="padding:10px;background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-size:14px;cursor:pointer;font-weight:600;">保存并重连</button>
+          <button type="submit" class="btn-mobile" style="background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-weight:600;">保存并重连</button>
         </form>
         <div id="wifiStatus" style="margin-top:10px;padding:8px;border-radius:6px;display:none;font-size:13px;"></div>
       </div>
@@ -764,16 +807,16 @@ body::after {
         <form id="ledForm" style="display:flex;flex-direction:column;gap:12px;">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:#6b7888;">GPIO 引脚
-              <input type="number" id="ledGpio" min="0" max="46" value="48" style="padding:8px;background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
+              <input type="number" id="ledGpio" min="0" max="46" value="48" class="input-mobile" style="background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:#6b7888;">灯珠数量
-              <input type="number" id="ledNum" min="1" max="64" value="1" style="padding:8px;background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
+              <input type="number" id="ledNum" min="1" max="64" value="1" class="input-mobile" style="background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:#6b7888;">亮度 (0-100%)
-              <input type="range" id="ledBright" min="0" max="100" value="30" style="width:100%;">
+              <input type="range" id="ledBright" min="0" max="100" value="30" style="width:100%;min-height:44px;">
             </label>
             <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;color:#6b7888;">灯珠型号
-              <select id="ledModel" style="padding:8px;background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
+              <select id="ledModel" class="input-mobile" style="background:#0a1628;border:1px solid #2d3a4d;border-radius:6px;color:#e8ebf0;">
                 <option value="0">WS2812</option>
               </select>
             </label>
@@ -781,13 +824,13 @@ body::after {
           <div style="display:flex;flex-direction:column;gap:6px;">
             <span style="font-size:13px;color:#6b7888;">自定义颜色（常亮模式）</span>
             <div style="display:flex;gap:10px;align-items:center;">
-              <label style="display:flex;align-items:center;gap:4px;font-size:13px;">R<input type="range" id="ledR" min="0" max="255" value="0" style="flex:1;"></label>
-              <label style="display:flex;align-items:center;gap:4px;font-size:13px;">G<input type="range" id="ledG" min="0" max="255" value="255" style="flex:1;"></label>
-              <label style="display:flex;align-items:center;gap:4px;font-size:13px;">B<input type="range" id="ledB" min="0" max="255" value="60" style="flex:1;"></label>
+              <label style="display:flex;align-items:center;gap:4px;font-size:13px;">R<input type="range" id="ledR" min="0" max="255" value="0" style="flex:1;min-height:44px;"></label>
+              <label style="display:flex;align-items:center;gap:4px;font-size:13px;">G<input type="range" id="ledG" min="0" max="255" value="255" style="flex:1;min-height:44px;"></label>
+              <label style="display:flex;align-items:center;gap:4px;font-size:13px;">B<input type="range" id="ledB" min="0" max="255" value="60" style="flex:1;min-height:44px;"></label>
               <div id="ledPreview" style="width:36px;height:36px;border-radius:8px;background:rgb(0,255,60);border:1px solid #2d3a4d;"></div>
             </div>
           </div>
-          <button type="submit" style="padding:10px;background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-size:14px;cursor:pointer;font-weight:600;">保存设置</button>
+          <button type="submit" class="btn-mobile" style="background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-weight:600;">保存设置</button>
         </form>
         <div id="ledStatus" style="margin-top:10px;padding:8px;border-radius:6px;display:none;font-size:13px;"></div>
       </div>
@@ -799,9 +842,9 @@ body::after {
         <div class="status-title">OTA 固件升级</div>
         <div class="status-desc" style="margin-bottom:14px;">上传 .bin 固件文件进行无线升级。升级期间请勿断电或断开 WiFi。</div>
         <form id="otaForm" style="display:flex;flex-direction:column;gap:12px;">
-          <input type="file" id="otaFile" accept=".bin" required
-            style="padding:10px;background:#0a1628;border:1px solid #2d3a4d;border-radius:8px;color:#e8ebf0;font-size:14px;">
-          <button type="submit" style="padding:10px;background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-size:14px;cursor:pointer;font-weight:600;">开始升级</button>
+          <input type="file" id="otaFile" accept=".bin" required class="input-mobile"
+            style="background:#0a1628;border:1px solid #2d3a4d;border-radius:8px;color:#e8ebf0;">
+          <button type="submit" class="btn-mobile" style="background:#00d4ff;color:#0a1628;border:none;border-radius:8px;font-weight:600;">开始升级</button>
         </form>
         <div id="otaStatus" style="margin-top:10px;padding:8px;border-radius:6px;display:none;font-size:13px;"></div>
         <div id="otaProgress" style="margin-top:8px;height:6px;background:#1a2332;border-radius:3px;overflow:hidden;display:none;">
