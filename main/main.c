@@ -852,11 +852,63 @@ static esp_err_t ota_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
+/* ---- Static file handler (serves /www/*.jpg, *.css, *.js, etc.) ----
+ * Registered as "/static/*" wildcard. Maps /static/NAME to /www/NAME,
+ * sets Content-Type by extension, streams file in chunks.
+ * Falls through to status_page_handler for non-static paths. */
+static const char* static_content_type(const char *name) {
+    const char *ext = strrchr(name, '.');
+    if (!ext) return "application/octet-stream";
+    if (!strcmp(ext, ".jpg") || !strcmp(ext, ".jpeg")) return "image/jpeg";
+    if (!strcmp(ext, ".png"))  return "image/png";
+    if (!strcmp(ext, ".gif"))  return "image/gif";
+    if (!strcmp(ext, ".webp")) return "image/webp";
+    if (!strcmp(ext, ".svg"))  return "image/svg+xml";
+    if (!strcmp(ext, ".css"))  return "text/css";
+    if (!strcmp(ext, ".js"))   return "application/javascript";
+    if (!strcmp(ext, ".json")) return "application/json";
+    if (!strcmp(ext, ".ico"))  return "image/x-icon";
+    if (!strcmp(ext, ".html") || !strcmp(ext, ".htm")) return "text/html";
+    if (!strcmp(ext, ".txt"))  return "text/plain";
+    return "application/octet-stream";
+}
+
+static esp_err_t static_file_handler(httpd_req_t *req) {
+    /* req->uri = "/static/NAME" → strip "/static" prefix → "/NAME" */
+    const char *path = req->uri + 7;  /* skip "/static" */
+    if (*path != '/') path = "/";  /* safety: ensure leading slash */
+
+    char fpath[128];
+    snprintf(fpath, sizeof(fpath), "/www%s", path);
+
+    FILE *f = fopen(fpath, "rb");
+    if (!f) {
+        httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "file not found");
+        return ESP_OK;
+    }
+
+    httpd_resp_set_type(req, static_content_type(path));
+
+    /* Stream file in 4KB chunks to avoid large heap allocation */
+    static char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), f)) > 0) {
+        if (httpd_resp_send_chunk(req, buf, n) != ESP_OK) {
+            fclose(f);
+            httpd_resp_sendstr_chunk(req, NULL);
+            return ESP_OK;
+        }
+    }
+    fclose(f);
+    httpd_resp_sendstr_chunk(req, NULL);  /* end chunked response */
+    return ESP_OK;
+}
+
 static esp_err_t local_http_start(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = 80;
     config.stack_size = 8192;  /* 32KB static buffers; stack handles httpd overhead */
-    config.max_uri_handlers = 8;  /* /, /api/led, /api/wifi, /api/ota, /save, /api/status */
+    config.max_uri_handlers = 12;  /* /, /api/led, /api/wifi, /api/ota, /static/*, + headroom */
     httpd_handle_t server = NULL;
     esp_err_t err = httpd_start(&server, &config);
     if (err != ESP_OK) {
@@ -880,8 +932,12 @@ static esp_err_t local_http_start(void) {
     httpd_uri_t ota_uri = { .uri = "/api/ota", .method = HTTP_ANY, .handler = ota_handler };
     httpd_register_uri_handler(server, &ota_uri);
 
+    /* Static files: /static/* → /www/* (jpg/css/js/etc.) */
+    httpd_uri_t static_uri = { .uri = "/static/*", .method = HTTP_GET, .handler = static_file_handler };
+    httpd_register_uri_handler(server, &static_uri);
+
     ESP_LOGI(TAG, "Local status page at http://%s/ (any /xxx path serves same page)", s_ip_str);
-    ESP_LOGI(TAG, "API: /api/led /api/wifi /api/ota");
+    ESP_LOGI(TAG, "API: /api/led /api/wifi /api/ota | Static: /static/*");
     return ESP_OK;
 }
 
